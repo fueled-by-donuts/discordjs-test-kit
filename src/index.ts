@@ -763,7 +763,9 @@ class Discord {
    * Discord is back after `disconnect`: the bot identifies again and receives every guild anew.
    * Resolves once discord.js reports the shard ready. That takes up to 6.5s after the bot's last
    * identify: @discordjs/ws waits 5s between identifies, plus up to 1.5s (SimpleIdentifyThrottler),
-   * so a test that reconnects needs a longer timeout.
+   * so a test that reconnects needs a longer timeout. The bot hears `shardReady`, not `clientReady`:
+   * discord.js emits `clientReady` once per client (WebSocketManager.checkShardsReady), so setup
+   * done there doesn't run again.
    * @example
    * ```ts
    * it("answers again after an outage", { timeout: 10_000 }, async () => {
