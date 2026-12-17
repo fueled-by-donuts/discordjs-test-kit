@@ -8,7 +8,7 @@ on:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, homelab]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,7 +26,7 @@ jobs:
   # (Active LTS since 2026-10-28). One more run installs the lowest discord.js and vitest the peer
   # ranges allow (sin-bot's versions), so the floor is tested.
   test:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, homelab]
     strategy:
       fail-fast: false
       matrix:
@@ -52,7 +52,7 @@ jobs:
   # Counts the Discord API the tests reach and fails when it differs from the committed baseline,
   # so coverage can't drop unnoticed and a gain is written down.
   api-coverage:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, homelab]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -69,7 +69,7 @@ jobs:
   # (site/README.md).
   site:
     needs: [check, test]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, homelab]
     permissions:
       contents: read
       deployments: write
