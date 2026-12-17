@@ -329,6 +329,37 @@ it("moves a channel into a category and syncs its overwrites, but not past the b
   ).toBe(50013);
 });
 
+it("accepts lockPermissions on a channel edit from a bot without Manage Roles", async () => {
+  // Arrange
+  const { guild, record } = await start(Permission.ManageChannels);
+  const channel = await guild.channels.fetch(
+    mock.createTextChannel(record, "mods").id,
+  );
+  if (channel?.type !== ChannelType.GuildText) throw new Error("text");
+
+  // Act
+  const edited = await channel.edit({ name: "staff", lockPermissions: true });
+
+  // Assert
+  expect(edited.name).toBe("staff");
+});
+
+it("refuses to move a channel into a category with lockPermissions to a bot without Manage Roles", async () => {
+  // Arrange
+  const { guild, record } = await start(Permission.ManageChannels);
+  const category = mock.createCategory(record, "staff");
+  const channel = mock.createTextChannel(record, "mods");
+
+  // Act
+  const moved = guild.channels.setPositions([
+    { channel: channel.id, parent: category.id, lockPermissions: true },
+  ]);
+
+  // Assert
+  expect((await refusal(moved)).code).toBe(50013);
+  expect((channel as APITextChannel).parent_id ?? null).toBeNull();
+});
+
 it("refuses an overwrite allowing a permission the bot doesn't hold", async () => {
   // Arrange
   const { guild, record, alice } = await start(
@@ -656,6 +687,21 @@ it("refuses to move a role up to the bot's own", async () => {
 
   // Assert
   expect((await refusal(moved)).code).toBe(50013);
+});
+
+it("moves a lower role onto the bot's own position, where it lands just below the bot's", async () => {
+  // Arrange
+  const { guild, record } = await start(Permission.ManageRoles);
+  const helpers = await guild.roles.create({ name: "helpers" });
+  const top = guild.members.me!.roles.highest;
+
+  // Act
+  await guild.roles.setPositions([{ role: helpers, position: top.position }]);
+
+  // Assert
+  expect(record.roles.get(helpers.id)!.position).toBe(
+    record.roles.get(top.id)!.position - 1,
+  );
 });
 
 it("bans several users at once and reports the ones it couldn't", async () => {

@@ -595,8 +595,10 @@ export function registerMemberRoutes(
   // Modify Guild Role Positions (#modify-guild-role-positions): an array of { id, position },
   // MANAGE_ROLES, answers every role, fires GUILD_ROLE_UPDATE for each role that moved. How
   // Discord reorders the rest isn't documented: the mock sorts by the requested positions, the
-  // moved roles ahead on a tie, and renumbers from 1 (inferred). The bot moving a role at or above
-  // its own highest, or onto such a position, is refused like any role edit (50013, inferred).
+  // moved roles ahead on a tie, and renumbers from 1 (inferred). "A bot can only sort roles lower
+  // than its highest role" (Permission Hierarchy): moving a role at or above its own highest, or to
+  // a position above it, is refused like any role edit (50013, inferred). Moving a lower role onto
+  // the bot's own position is accepted (contract run 50176028324).
   rest.route(
     "PATCH",
     "/guilds/:guildId/roles",
@@ -621,7 +623,7 @@ export function registerMemberRoutes(
         (guild.ownerId !== bot &&
           moved.some(
             ([id, position]) =>
-              guild.roles.get(id)!.position >= top || position >= top,
+              guild.roles.get(id)!.position >= top || position > top,
           ))
       )
         return respond.missingPermissions();
@@ -632,7 +634,12 @@ export function registerMemberRoutes(
         .filter((r) => r.id !== guild.id)
         .map((r) => ({
           role: r,
-          key: moves.get(r.id) ?? r.position,
+          // A role moved onto the bot's own position lands just below it, not above it as the
+          // (position, id) order would put a newer role (contract run 50176028324).
+          key:
+            moves.get(r.id) === top && guild.ownerId !== bot
+              ? top - 0.5
+              : (moves.get(r.id) ?? r.position),
           mover: moves.has(r.id),
         }))
         .sort((a, b) => a.key - b.key || Number(a.mover) - Number(b.mover));

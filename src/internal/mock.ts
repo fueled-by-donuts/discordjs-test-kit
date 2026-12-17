@@ -2184,6 +2184,8 @@ export class DiscordMock {
 
     // docs.discord.food/resources/channel#modify-guild-channel-positions: an array of { id,
     // position?, lock_permissions?, parent_id? }, MANAGE_CHANNELS, 204, CHANNEL_UPDATE per channel.
+    // "Setting `lock_permissions` additionally requires `MANAGE_ROLES`" (Discord's docs, same
+    // endpoint); its 50013 is checked (contract run 50176028324).
     // The sorting conventions "are not required or enforced by the API", so positions are stored
     // as sent. MANAGE_CHANNELS is checked on each channel, and an unknown or foreign channel is
     // 10003; both are inferred, not checked.
@@ -2436,10 +2438,12 @@ export class DiscordMock {
         const overwrites = body.permission_overwrites as
           | { id: string; type: 0 | 1; allow?: string; deny?: string }[]
           | undefined;
+        // lock_permissions alone needs no Manage Roles here, unlike on Modify Guild Channel
+        // Positions: Discord answered 200 to a bot without it (contract run 50176028324).
         const denied = this.checkBotPerms(
           channel,
           Permission.ManageChannels |
-            (overwrites || body.lock_permissions ? Permission.ManageRoles : 0n),
+            (overwrites ? Permission.ManageRoles : 0n),
         );
         if (denied) return denied;
         const invalid = channelEditError(body);
@@ -2481,7 +2485,8 @@ export class DiscordMock {
         Object.assign(channel, {
           ...pick(body, ["name", "topic", "nsfw", "rate_limit_per_user"]),
           ...("parent_id" in body ? { parent_id: parent?.id ?? null } : {}),
-          // lock_permissions: "Sync channel permissions with the new or existing parent category"
+          // No doc lists lock_permissions on Modify Channel (discord.js's setParent sends it). The
+          // sync, as Modify Guild Channel Positions describes it, is inferred, not checked.
           ...(overwrites
             ? {
                 permission_overwrites: overwrites.map((o) => ({
