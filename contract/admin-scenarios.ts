@@ -71,6 +71,28 @@ export async function runAdminScenarios(
       );
     }
 
+    // Moving the channel into a category and syncing its overwrites: "Setting `lock_permissions`
+    // additionally requires `MANAGE_ROLES`" (Modify Guild Channel Positions), which this bot
+    // lacks. Modify Channel doesn't document the field, but discord.js's setParent sends it there.
+    // The plain move last, so the refusals are about lock_permissions alone.
+    const category = await call("POST", `${guild}/channels`, {
+      name: `contract-admin-${Date.now()}`,
+      type: 4,
+    });
+    const categoryId = (category.body as { id?: string } | null)?.id;
+    if (categoryId) {
+      out.lockPermissionsByPosition = await call("PATCH", `${guild}/channels`, [
+        { id: channelId, parent_id: categoryId, lock_permissions: true },
+      ]);
+      out.lockPermissionsByEdit = await call("PATCH", channel, {
+        parent_id: categoryId,
+        lock_permissions: true,
+      });
+      out.moveIntoCategory = await call("PATCH", `${guild}/channels`, [
+        { id: channelId, parent_id: categoryId },
+      ]);
+    }
+
     // Webhooks: one deleted with the bot's token, one with its own.
     out.createWebhook = await call("POST", `${channel}/webhooks`, {
       name: NAME,

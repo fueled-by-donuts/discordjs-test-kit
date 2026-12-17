@@ -1008,6 +1008,25 @@ export async function runScenarios(
       out.rolePositions = await call("PATCH", `${guild}/roles`, [
         { id: roleId, position: 1 },
       ]);
+      // "A bot can only sort roles lower than its highest role" (Permission Hierarchy): moving
+      // a role onto the bot's own top position. The docs give no code for the refusal.
+      const roles = (await call("GET", `${guild}/roles`)).body as
+        | { id: string; position: number }[]
+        | null;
+      const botRoles =
+        (
+          (await call("GET", `${guild}/members/${target.botId}`)).body as {
+            roles?: string[];
+          } | null
+        )?.roles ?? [];
+      const top = Math.max(
+        ...(roles ?? [])
+          .filter((r) => botRoles.includes(r.id))
+          .map((r) => r.position),
+      );
+      out.roleOntoBotTop = await call("PATCH", `${guild}/roles`, [
+        { id: roleId, position: top },
+      ]);
       out.deleteRole = await call(
         "DELETE",
         `/guilds/${target.guildId}/roles/${roleId}`,

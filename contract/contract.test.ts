@@ -259,6 +259,7 @@ describe("scenarios against the mock", () => {
       addRoleToBot: 204,
       removeRoleFromBot: 204,
       rolePositions: 200,
+      roleOntoBotTop: 403,
       deleteRole: 204,
       deleteChannel: 200,
     });
@@ -406,6 +407,9 @@ describe("admin scenarios against the mock", () => {
       listGuildWebhooks: 200,
       listPins: 200,
       listTemplates: 200,
+      lockPermissionsByEdit: 403,
+      lockPermissionsByPosition: 403,
+      moveIntoCategory: 204,
       pinMessage: 204,
       pinMessageLegacy: 204,
       pruneCount: 200,
