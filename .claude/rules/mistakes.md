@@ -3,6 +3,9 @@
 Add new lessons at the top, one bullet each: the rule, then the incident in a
 few words.
 
+- **Chain `coverage:api` into the push with `&&` too.** b81b67e was pushed while it exited 1,
+  checked only afterwards; the cause was the known `skip-time.test.ts` flake, failing on the
+  parent commit as well (2026-12-17).
 - **Never pipe the test run into `grep` inside a gate.** The pipe takes grep's exit code, so
   failures pass: 5b9b875 was pushed with 4 failing tests locally. Redirect to a log and test `$?`
   (2026-11-23).
