@@ -514,6 +514,7 @@
   "rest.publicArchivedThreads.threads[].rtc_region: missing in mock (Discord: null)",
   "rest.publicArchivedThreads.threads[].user_limit: missing in mock (Discord: number)",
   "rest.rolePositions.[].tags: missing in mock (Discord: object)",
+  "rest.roleOntoBotTop.[].tags: missing in mock (Discord: object)",
   "rest.searchMembers.[].collectibles: missing in mock (Discord: null)",
   "rest.searchMembers.[].display_name_styles: missing in mock (Discord: null)",
   "rest.searchMembers.[].member_gaming_leaderboard_data: missing in mock (Discord: null)",

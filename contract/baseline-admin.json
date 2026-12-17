@@ -167,6 +167,7 @@
   "rest.syncTemplate.serialized_source_guild.roles[].colors: missing in mock (Discord: null)",
   "gateway.CHANNEL_CREATE.version: missing in mock (Discord: number)",
   "gateway.CHANNEL_DELETE.version: missing in mock (Discord: number)",
+  "gateway.CHANNEL_UPDATE.version: missing in mock (Discord: number)",
   "gateway.GUILD_CREATE.activity_instances: missing in mock (Discord: array)",
   "gateway.GUILD_CREATE.application_command_counts: missing in mock (Discord: object)",
   "gateway.GUILD_CREATE.channel_settings: missing in mock (Discord: object)",
