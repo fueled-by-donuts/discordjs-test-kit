@@ -1,6 +1,6 @@
 {
   "name": "discordjs-test-kit",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Test discord.js bots against a fake Discord: run slash commands, click buttons and check replies as a member, without mocking discord.js",
   "keywords": [
     "bot-testing",

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.2
+
+These changes make the kit answer the way Discord does, checked against a real Discord server.
+
+### May fail tests that passed
+
+The bot now receives events that Discord sends and the kit left out. A test that counts events, or a bot that logs them, may see more than before:
+
+- Pinning or unpinning a message fires `messageUpdate`, besides `channelPinsUpdate`.
+- Changing a server's widget settings fires `guildUpdate`.
+
+### Fixed
+
+- A bot can move a lower role onto the position of its own highest role. The role lands just below the bot's. It used to be refused with Missing Permissions (50013).
+- Editing a channel with `lock_permissions`, as discord.js's `setParent` does, no longer needs Manage Roles.
+- A fetched server includes its widget settings.
+- An incoming webhook has its `url`, and a message sent through a webhook the bot created has the bot's `application_id`.
+- A keyword AutoMod rule has all of its lists, empty when the bot didn't set them. Creating a rule that blocks messages answers with `custom_message: null` when the bot didn't set one.
+- A template of a server without an icon leaves out `icon_hash`.
+
 ## 0.7.1
 
 ### Faster
