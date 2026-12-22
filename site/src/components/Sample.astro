@@ -24,21 +24,40 @@ const forText = Astro.url.pathname.endsWith(".txt");
 const code = source
   .replace('"../../src/index.js"', '"discordjs-test-kit"')
   .replace('"../fixtures/bot.js"', '"../src/bot.js"');
+// A recipe's file opens with the bot it tests. Fold that part, so the page shows the test first.
+const bot = code.includes("\n// The bot: ")
+  ? code.slice(0, code.search(/^(async function startBot|it)\(/m))
+  : "";
+const title = `${Astro.props.name}.test.ts`;
+const files = `// @filename: src/bot.ts
+export * from "${fixtureBot}";
+// @filename: test/${title}
+`;
 ---
 
 {
   forText ? (
-    <Code code={code} lang="ts" title={`${Astro.props.name}.test.ts`} />
+    <Code code={code} lang="ts" title={title} />
   ) : (
-    <Code
-      code={`// @filename: src/bot.ts
-export * from "${fixtureBot}";
-// @filename: test/${Astro.props.name}.test.ts
-// ---cut---
-${code}`}
-      lang="ts"
-      meta="twoslash"
-      title={`${Astro.props.name}.test.ts`}
-    />
+    <>
+      {bot && (
+        <details>
+          <summary>Setup</summary>
+          <p>In your repo, the bot lives in its own module and the test imports it.</p>
+          <Code
+            code={`${files}// ---cut---\n${bot.trimEnd()}`}
+            lang="ts"
+            meta="twoslash"
+            title={title}
+          />
+        </details>
+      )}
+      <Code
+        code={`${files}${bot}// ---cut---\n${code.slice(bot.length)}`}
+        lang="ts"
+        meta="twoslash"
+        title={title}
+      />
+    </>
   )
 }
