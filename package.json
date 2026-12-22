@@ -19,13 +19,13 @@
   ],
   "homepage": "https://discordjs-test-kit.pages.dev",
   "bugs": {
-    "url": "https://github.com/veksen-enterprises/discordjs-test-kit/issues"
+    "url": "https://github.com/fueled-by-donuts/discordjs-test-kit/issues"
   },
   "license": "MIT",
   "author": "Jean-Philippe Sirois",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/veksen-enterprises/discordjs-test-kit.git"
+    "url": "git+https://github.com/fueled-by-donuts/discordjs-test-kit.git"
   },
   "files": [
     "dist",
