@@ -10,33 +10,7 @@
 # Policy: allow `--force-with-lease` on feature branches; block plain
 # `--force`/`-f` (no lease) anywhere; block ANY force-push to main/master.
 # See .claude/rules/git-workflow.md.
-cmd=$(jq -r '.tool_input.command // ""')
-
-# Only care about pushes.
-case "$cmd" in
-  *"git push"*) ;;
-  *) exit 0 ;;
-esac
-
-# Is this a force-push at all?
-case "$cmd" in
-  *"--force"* | *" -f"*) ;;
-  *) exit 0 ;;
-esac
-
-# Never rewrite shared history.
-case "$cmd" in
-  *main* | *master*)
-    echo "Blocked: never force-push main/master." >&2
-    exit 2
-    ;;
-esac
-
-# Safe rewrite on a feature branch — allowed.
-case "$cmd" in
-  *"--force-with-lease"*) exit 0 ;;
-esac
-
-# Plain --force / -f without a lease — require the safe variant.
-echo "Blocked: use 'git push --force-with-lease' instead of plain --force/-f on feature branches (and never force-push main)." >&2
-exit 2
+#
+# Each `git push` is judged on its own arguments. `main` elsewhere in the command
+# (a rebase onto origin/main, a PR body, a heredoc) is not a push to main.
+exec python3 "$(dirname "$0")/block-force-push.py"
