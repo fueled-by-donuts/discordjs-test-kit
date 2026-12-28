@@ -66,6 +66,7 @@ Checked nightly, except for what members do.
 - A command's reply carries `interaction`, with the command's name and who ran it. That a form's answer and a follow-up don't carry it is inferred.
 - The answer to a button points at the button's message.
 - The answer to a message command points at that message.
+- A command registered to one server carries that server's id (`commandGuildId`), and a global one carries none. This follows the docs and isn't checked. That it's the server the command was sent to, whatever `guild_id` the body gives, is inferred.
 
 ## Components
 

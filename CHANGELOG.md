@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A command registered to one server says so: `interaction.commandGuildId` is that server's id. It was always null.
+
 ## 0.11.0
 
 A crash in the bot now fails the test, and a failed test prints what happened. Tests can skip the bot's timers and dates, run it on several shards, and check what breaks without each permission.

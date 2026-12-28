@@ -1031,6 +1031,7 @@ export class DiscordState extends EventEmitter<{
       ...("options" in patch && patch.options
         ? { options: optionsKept(patch.options) }
         : {}),
+      guild_id: previous.guild_id,
       version: snowflake(),
     } as APIApplicationCommand;
     commands.delete(key);
@@ -1082,11 +1083,12 @@ export class DiscordState extends EventEmitter<{
       default_member_permissions: null,
       type: 1,
       description: "",
-      ...(scope === "global" ? {} : { guild_id: scope }),
       ...body,
       ...("options" in body && body.options
         ? { options: optionsKept(body.options) }
         : {}),
+      // The route decides the server, whatever a copied command's body says (inferred, not checked).
+      guild_id: scope === "global" ? undefined : scope,
     } as APIApplicationCommand;
   }
 
