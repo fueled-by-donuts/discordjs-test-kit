@@ -1839,6 +1839,7 @@ export class DiscordMock {
         id: command.id,
         name: command.name,
         type: command.type,
+        ...registeredTo(command),
         options,
         resolved: resolvedFor(
           this.state,
@@ -1981,6 +1982,7 @@ export class DiscordMock {
         id: command.id,
         name: command.name,
         type,
+        ...registeredTo(command),
         target_id: target.id,
         resolved,
       },
@@ -4226,6 +4228,15 @@ function buildOptions(
       },
     ];
   });
+}
+
+/**
+ * interactions/receiving-and-responding#interaction-object-application-command-data-structure:
+ * guild_id is the "ID of the guild the command is registered to", so a global command has none.
+ * From the docs, not checked against Discord.
+ */
+function registeredTo(command: APIApplicationCommand) {
+  return command.guild_id ? { guild_id: command.guild_id } : {};
 }
 
 /** docs.discord.food/interactions/receiving-and-responding#resolved-data-object */

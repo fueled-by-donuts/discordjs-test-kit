@@ -339,3 +339,94 @@ it("takes an Entry Point command, with its description, for the whole app and no
     code: 50222,
   });
 });
+
+/** A bot with /rules and two context-menu commands on the server, and /ping everywhere. */
+async function startWithServerCommands() {
+  const guild = mock.createGuild("ladder");
+  const general = mock.createTextChannel(guild, "general");
+  const alice = mock.createUser("alice");
+  mock.addMember(guild, alice);
+  client = new Client({
+    intents: [GatewayIntentBits.Guilds],
+    ...mock.clientOptions,
+  });
+  const from: Record<string, string | null> = {};
+  client.on(Events.InteractionCreate, async (interaction) => {
+    if (interaction.isAutocomplete()) {
+      from["autocomplete"] = interaction.commandGuildId;
+      await interaction.respond([]);
+    }
+    if (!interaction.isCommand()) return;
+    from[interaction.commandName] = interaction.commandGuildId;
+    await interaction.reply("ok");
+  });
+  const ready = once(client, Events.ClientReady);
+  await client.login(mock.token);
+  await ready;
+  await client.application!.commands.set([
+    { name: "ping", description: "Ping" },
+  ]);
+  await client.application!.commands.set(
+    [
+      new SlashCommandBuilder()
+        .setName("rules")
+        .setDescription("The server's rules")
+        .addStringOption((option) =>
+          option
+            .setName("topic")
+            .setDescription("Which rules")
+            .setAutocomplete(true),
+        )
+        .toJSON(),
+      { name: "Report user", type: ApplicationCommandType.User },
+      { name: "Report message", type: ApplicationCommandType.Message },
+    ],
+    guild.id,
+  );
+  return { guild, general, alice, from };
+}
+
+it("says which server a command is registered to, and nothing for a global one", async () => {
+  // Arrange
+  const { guild, general, alice, from } = await startWithServerCommands();
+  const member = mock.as(alice);
+  const post = member.sendMessage(general, "hi");
+
+  // Act
+  await member.slashCommand(general, "ping", {}).reply();
+  await member.slashCommand(general, "rules", {}).reply();
+  await member.autocomplete(general, "rules", "topic", "s").suggestions();
+  await member.contextMenu(general, alice, "Report user").reply();
+  await member.contextMenu(general, post, "Report message").reply();
+
+  // Assert
+  expect(from).toEqual({
+    ping: null,
+    rules: guild.id,
+    autocomplete: guild.id,
+    "Report user": guild.id,
+    "Report message": guild.id,
+  });
+  mock.assertNoUnhandledRequests();
+});
+
+it("registers a command copied from another server to the server it's sent to", async () => {
+  // Arrange
+  const { guild, general, alice, from } = await startWithServerCommands();
+  const other = mock.createGuild("other");
+  const copied = { name: "copy", description: "Copy", guild_id: other.id };
+
+  // Act
+  const made = (await client.rest.post(
+    Routes.applicationGuildCommands(client.application!.id, guild.id),
+    { body: copied },
+  )) as { id: string };
+  await client.rest.patch(
+    Routes.applicationGuildCommand(client.application!.id, guild.id, made.id),
+    { body: copied },
+  );
+  await mock.as(alice).slashCommand(general, "copy", {}).reply();
+
+  // Assert
+  expect(from["copy"]).toBe(guild.id);
+});
