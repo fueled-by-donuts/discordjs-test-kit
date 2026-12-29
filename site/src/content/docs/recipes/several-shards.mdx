@@ -11,7 +11,7 @@ A bot in many servers splits them between several connections to Discord, called
 
 <Sample name="recipe-shards" />
 
-## What to notice
+## How it works
 
 - A server's id decides its shard, as on Discord. Servers made in the same millisecond land on the same one, so say where each goes with `discord.guild(name, { shard })`, counted from 0. That works for a bot with up to 16 shards; past 16, pass the number to `createDiscord({ shards })`.
 - `start` fails when a server's shard is past the last one: shard 2 of a bot with `shardCount: 2`.
@@ -22,8 +22,8 @@ A bot in many servers splits them between several connections to Discord, called
 
 ## ShardingManager
 
-discord.js's `ShardingManager` starts each shard in a process of its own, where a test can't reach the client, so the kit can't test it. `start` refuses a client made after a `ShardingManager` in the same process. Without that, `client.shard.broadcastEval` and `client.shard.fetchClientValues` could wait forever for an answer.
+If you use discord.js's `ShardingManager`, test the file it starts. Import the bot from that file, and give its client `shardCount: 2` in the test. `client.shard` is `null` there, as it is whenever no manager started the bot.
 
-Test the file the manager starts instead: import the bot from it, and give its client `shardCount: 2` in the test. `client.shard` is `null` there, as it is whenever no manager started the bot.
+The manager itself runs each shard in its own process, out of a test's reach. `start` refuses a client made after a `ShardingManager` in the same process, because `client.shard.broadcastEval` and `client.shard.fetchClientValues` could wait forever for an answer.
 
 `start` also refuses the bot when the test sets `SHARDING_MANAGER` itself. If your bot only starts when `client.shard` exists, set it before the client is made, then `delete process.env.SHARDING_MANAGER` before `discord.start`.

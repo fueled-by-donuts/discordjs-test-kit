@@ -7,12 +7,12 @@ sidebar:
 
 import Sample from "../../../components/Sample.astro";
 
-A welcome bot reacts to a gateway event, not a command. In the test, a member built after `start` is someone joining while the bot runs.
+A welcome bot reacts to someone joining, not to a command. In a test, that's a member you make after `start`.
 
 <Sample name="recipe-welcome" />
 
-## What to notice
+## How it works
 
-- The bot needs the Guild Members intent for `guildMemberAdd`. `createDiscord()` turns all privileged intents on, as if you'd ticked them in the Developer Portal; pass `privilegedIntents` to test a bot whose app hasn't.
-- `waitForMessage` and `waitForDM` wait for the bot, since nothing returns its message to the test.
-- `closeDMs()` makes the bot's DM fail with 50007, the commonest reason a welcome DM fails.
+- The bot needs the Guild Members intent for `guildMemberAdd`. `createDiscord()` turns all privileged intents on, as if you'd ticked them in the Developer Portal. If your app hasn't, pass `privilegedIntents`.
+- Joining doesn't give you a reply, so the test waits for the bot's message with `waitForMessage` and `waitForDM`.
+- `closeDMs()` makes the bot's DM fail with 50007, as it does for anyone who has turned off DMs from the server.

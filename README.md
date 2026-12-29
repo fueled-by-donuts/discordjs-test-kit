@@ -1,6 +1,6 @@
 # discordjs-test-kit
 
-Test your discord.js bot the way people use it: run its commands, press its buttons, read its replies. Your bot logs in to a fake Discord on your machine, so you need no token and no test server.
+Test your discord.js bot the way people use it. Your tests run its commands, press its buttons and read its replies on a fake Discord that runs on your machine, so you don't need a bot token or a test server.
 
 ```ts
 import { createDiscord } from "discordjs-test-kit";
@@ -56,9 +56,9 @@ Add tests for this discord.js bot with discordjs-test-kit.
 
 To keep the skill loaded in later sessions: `npm i -D skills-npm && npx skills-npm setup`.
 
-## What it catches
+## Bugs it catches
 
-Put one of these bugs in [the bot](examples/challenge/bot.ts), and the test above tells you what's wrong:
+Break [the bot](examples/challenge/bot.ts), and the test above tells you what went wrong:
 
 | Bug                                              | What the test says                                                                             |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
@@ -66,7 +66,7 @@ Put one of these bugs in [the bot](examples/challenge/bot.ts), and the test abov
 | The option is registered as `player`             | `/challenge has no option "opponent". It has: player`                                          |
 | The bot looks for `"Challenge"`, with a capital  | `the bot didn't answer within 3s, so Discord shows the user "The application did not respond"` |
 
-A unit test with a mocked interaction misses all three. It calls your function directly, so it never finds out whether Discord would:
+A unit test with a mocked interaction passes with all three bugs in place, because it calls your function directly and never goes through Discord:
 
 ```ts
 import type { ChatInputCommandInteraction } from "discord.js";

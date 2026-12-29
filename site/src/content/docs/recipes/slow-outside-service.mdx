@@ -7,12 +7,12 @@ sidebar:
 
 import Sample from "../../../components/Sample.astro";
 
-A command that calls an outside service (an AI model, a weather API, a game's API) should defer, since Discord gives a reply only 3 seconds. Pass the service into the bot so a test can stand in for it. Stub that service the way you would anywhere; never stub Discord.
+A command that calls an outside service (an AI model, a weather API, a game's API) should defer, because Discord only waits 3 seconds for a reply. Pass the service into your bot, so your test can swap in a fake one. Discord itself stays as it is.
 
 <Sample name="recipe-slow-service" />
 
-## What to notice
+## How it works
 
-- `runCommand` resolves with the reply that replaces "thinking…", after the defer.
-- If the bot defers and then stays quiet for 2 seconds, the test fails and says so. Keep stand-ins for outside services fast.
-- Test the failure too: it's what members see when the service is down.
+- `runCommand` waits past the "thinking…" and gives you the reply that replaces it.
+- Keep your fake service fast: if the bot defers and then stays quiet for 2 seconds, the test fails.
+- Test the failure too, since that's what members see when the service is down.
