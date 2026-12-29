@@ -39,6 +39,7 @@ export default defineConfig({
             "concepts/members",
             "concepts/waiting",
             "concepts/unmodelled-requests",
+            "concepts/failed-tests",
             "recipes/**",
             "testing-guide",
           ],

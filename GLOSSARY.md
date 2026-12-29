@@ -84,6 +84,11 @@ _Avoid_: stub, mock (as a verb), intercept
 Every request the bot made, in order, with its status. Tests assert on it when
 the request itself is the behaviour, such as retry counts.
 
+**Bot error**:
+An error the bot didn't handle, or logged although only a bug raises it (a TypeError, a misuse of
+discord.js). It fails the test unless the test waits for it. "A crash" in what bot authors read.
+_Avoid_: exception, bot failure
+
 ### Gateway
 
 **Dispatch**:

@@ -50,7 +50,7 @@ it("should record the result when the winner reports", async () => {
 });
 ```
 
-- `createDiscord()` per test. Teardown is automatic and fails the test if the bot hit a route, or sent a field, the kit doesn't model.
+- `createDiscord()` per test. Teardown is automatic and fails the test if the bot hit a route, or sent a field, the kit doesn't model, or if it crashed.
 - `start(client, { commands })` registers commands the way the bot's deploy script would: pass the same command JSON. Add `permissions` (from `Permission`; for a flag it lacks, discord.js's `PermissionFlagsBits` works, both are bigints) when the bot needs more than @everyone's: sending files takes `Permission.AttachFiles`, embeds `Permission.EmbedLinks`, writing in a thread `Permission.SendMessagesInThreads`. If the bot deploys its own commands instead, skip `commands` and let it: `client.application.id` is set once `start` resolves.
 - Write every test as `// Arrange`, `// Act`, `// Assert`, separated by a blank line. The Act is the one thing the test is about: one member's action, which can take several steps of the same menu. Actions that only set the scene (joining, an earlier challenge) go in Arrange. Assert only after the Act; a second Act is a second test.
 - Name variables for what they are: `challengesChannel`, `reportMenu`, `searchResults`, not `c`, `msg`, `res`.
@@ -113,6 +113,7 @@ it("should record the result when the winner reports", async () => {
 | check the bot sent nothing more                  | `await discord.waitForIdle()`, then assert                                                                                                          |
 | let a menu or collector time out                 | `await discord.skipTime(60_000)`, then assert                                                                                                       |
 | wait for anything else, or absence               | `await vi.waitFor(() => expect(…).…)`                                                                                                               |
+| expect the bot to crash                          | `await discord.waitForBotError(/already been sent/)`; that error no longer fails the test                                                           |
 | read what everyone sees there now                | `discord.messages(channel)`, `discord.dms(member)`; private replies aren't in it                                                                    |
 | check whom a message pings                       | `message.mention_everyone`, `message.mention_roles`, `message.mentions`                                                                             |
 | read a file the bot sent                         | `const file = await fetch(message.attachments[0].url)`, then `await file.text()`                                                                    |
@@ -157,4 +158,5 @@ The mock names messages by their text and lists what exists. Fix the test from t
 | `alice isn't a member of X`                       | The member acts in a server they never joined, or after `leave()`                                                            |
 | `no message in #x matched … within 2s. Last 3: …` | The bot didn't post it; the last messages show what it did post                                                              |
 | `unhandled requests: …`                           | The bot used a route, or sent a field, the kit doesn't model yet: report it                                                  |
+| `the bot crashed (…): …`                          | The bot threw, or logged an error only a bug raises. Fix the bot, or expect it with `discord.waitForBotError(…)`             |
 | `AutoMod blocked alice's message: "…"`            | A rule (the bot's or the server's) blocked the post, as on Discord: `expect(() => alice.post(…)).toThrow("AutoMod blocked")` |

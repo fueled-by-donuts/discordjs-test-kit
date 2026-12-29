@@ -1,0 +1,34 @@
+---
+title: When a test fails
+description: What fails a test besides its assertions.
+sidebar:
+  order: 5
+---
+
+import Sample from "../../../components/Sample.astro";
+
+## A crash in the bot
+
+A crash fails the test, even when every assertion passed. The failure names the error and shows the line of the bot that threw it. A crash is one of these:
+
+- An error nobody caught. discord.js sends one from an async listener to the client's `error` event, and the kit hears it there whether or not your bot listens to that event.
+- An error your bot caught and logged with `console`, when only a bug raises it: a `TypeError`, a `ReferenceError`, a `RangeError`, or discord.js refusing how it was called, such as "The reply to this interaction has already been sent or deferred".
+
+A healthy bot logs other errors, and those don't fail the test: a request Discord refused (`DiscordAPIError`), a service that's down (`fetch failed`), a member who didn't answer a prompt in time, a plain `Error`.
+
+### Expecting one
+
+When the crash is what the test is about, wait for it. That error no longer fails the test, and any other still does:
+
+<Sample name="failed-tests" />
+
+If the bot has no `client.on("error", …)`, an error in a listener ends its process on a real server. Vitest then reports an unhandled error and fails the run, whatever the test expects.
+
+`createDiscord({ failOnBotErrors: false })` turns the check off for a test.
+
+### What the kit can't see
+
+- An error the bot catches without logging it.
+- One it sends to a logger that doesn't use `console`, such as pino or winston writing to a file or to the process's output.
+- One logged as its message alone. `console.error(error)` and `console.error(error.stack)` are recognised, `console.error(error.message)` isn't.
+- One logged to a console method the test has replaced since `createDiscord()`, such as with `vi.spyOn(console, "error").mockImplementation(() => {})`. The kit still sees what's logged through a spy set before `createDiscord()`.

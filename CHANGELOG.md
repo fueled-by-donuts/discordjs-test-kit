@@ -4,6 +4,8 @@
 
 ### May fail tests that passed
 
+- A crash in the bot, even one it logged: an error nobody caught, or a `TypeError`, a `ReferenceError`, a `RangeError` or discord.js's "already been sent or deferred" that it passed to `console`. A refusal from Discord, a service that's down or a plain `Error` can still be logged. To expect a crash, `await discord.waitForBotError(/already been sent/)`; to turn this off, `createDiscord({ failOnBotErrors: false })`.
+
 Discord refuses these, so the kit does too:
 
 - A nickname over 32 characters.

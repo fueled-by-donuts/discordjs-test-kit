@@ -12,6 +12,12 @@ import {
 import type { ApplicationCommandDataResolvable, Client } from "discord.js";
 import { onTestFinished } from "vitest";
 import { recordAudit } from "./internal/audit.js";
+import {
+  BotErrors,
+  crashed,
+  errorLine,
+  errorText,
+} from "./internal/bot-errors.js";
 import { hookCollectors, skip } from "./internal/clock.js";
 import { setCommandPermissions } from "./internal/command-permissions.js";
 import {
@@ -602,6 +608,9 @@ interface Joining<G extends string> {
 
 const FIND_TIMEOUT_MS = 2000;
 
+/** How long the bot must have sent nothing before the test's end shuts it down: longer than between two requests in a row. */
+const LAST_REQUESTS_MS = 20;
+
 /** What Discord writes by itself, in the name of whoever caused it. No bot sent these. */
 const BY_DISCORD = [
   MessageType.RecipientAdd,
@@ -659,7 +668,8 @@ function refuseShardingManager(client: Client) {
 
 /**
  * A fake Discord for one test. Build the server, `start` your bot, act as members, then read what
- * the bot did. It shuts down when the test ends, and fails the test if the bot sent a request the kit doesn't model.
+ * the bot did. It shuts down when the test ends, and fails the test if the bot sent a request the kit
+ * doesn't model, or crashed.
  */
 class Discord {
   private client?: Client;
@@ -668,12 +678,17 @@ class Discord {
   /** Messages the bot created or edited since the latest action: the ones `waitForMessage` and `waitForDM` look at. */
   private readonly written = new Set<APIMessage>();
   private readonly markAction = () => this.written.clear();
+  private readonly botErrors: BotErrors;
 
   constructor(
     private readonly mock: DiscordMock,
     private readonly quietTimeMs: number,
+    private readonly failOnBotErrors: boolean,
   ) {
-    onTestFinished(() => this.close());
+    this.botErrors = new BotErrors(() => {
+      // A crash counts as activity, so `waitForBotError` looks again.
+      this.mock.activity.emit("change");
+    });
     // Only the bot makes webhooks here, so what one posts under its own name is the bot's doing too.
     const record = (message: APIMessage) => {
       if (message.author.id === mock.state.bot.id || message.webhook_id)
@@ -929,6 +944,7 @@ class Discord {
     this.client = client;
     this.markAction();
     hookCollectors(client);
+    this.botErrors.watchClient(client);
     if (options.appOwner) this.mock.developerId = options.appOwner.id;
     if (options.permissions !== undefined)
       this.mock.grantBot(options.permissions);
@@ -945,7 +961,8 @@ class Discord {
       );
     if (!client.isReady()) {
       const ready = once(client, "clientReady");
-      if (!loggingIn) await client.login(this.mock.token);
+      if (!loggingIn)
+        await this.botErrors.whileRunning(() => client.login(this.mock.token));
       await ready;
     }
     for (const guild of this.placed) requireOnShard(client, guild);
@@ -1491,7 +1508,10 @@ class Discord {
         timeoutMs: FIND_TIMEOUT_MS,
       });
     } catch {
-      const last = this.mock.messagesIn(channelId).slice(-3).map(shown);
+      const last = this.mock
+        .messagesIn(channelId)
+        .slice(-3)
+        .map((m) => shown(m));
       throw new Error(
         `discordjs-test-kit: no message in ${place} written since the last action matched ${quote(text)} within ${FIND_TIMEOUT_MS / 1000}s. ${last.length ? `Last ${last.length}: ${last.join(", ")}` : "It has no messages"}`,
       );
@@ -1508,13 +1528,54 @@ class Discord {
     return this.mock.waitForIdle();
   }
 
+  /**
+   * Waits up to 2 seconds for an error the bot should have, and resolves with it: one it didn't
+   * catch, or one it logged that only a bug raises, such as a `TypeError` or discord.js's "already
+   * replied". Its name and message must contain `text`, or match it when it's a RegExp. The errors
+   * it matches don't fail the test; any other does. An error that nothing caught, in a bot without
+   * `client.on("error", …)`, ends the bot's process on a real server, and vitest fails the run for it
+   * whatever the test expects.
+   * @example
+   * ```ts
+   * alice.post(generalChannel, { content: "!stats" });
+   * await discord.waitForBotError(/already been sent or deferred/);
+   * ```
+   */
+  async waitForBotError(text: string | RegExp): Promise<Error> {
+    const wanted = (error: Error) =>
+      matches(errorText(error), text, { partial: true });
+    const found = await this.mock
+      .waitFor(() => this.botErrors.expect(wanted), {
+        timeoutMs: FIND_TIMEOUT_MS,
+      })
+      .catch(() => undefined);
+    if (found) return found;
+    const others = this.botErrors.all.map(({ error }) => errorLine(error));
+    throw new Error(
+      `discordjs-test-kit: no error of the bot's matched ${quote(text)} within ${FIND_TIMEOUT_MS / 1000}s. ${others.length ? `It had: ${others.join(", ")}` : "It had none"}`,
+    );
+  }
+
   private async close(): Promise<void> {
+    // A bot often does more after the answer the test waited for, and may crash on it.
+    if (this.client)
+      await this.mock
+        .waitForIdle({ quietMs: LAST_REQUESTS_MS, timeoutMs: 500 })
+        .catch(() => {});
+    this.botErrors.stop();
+    const failures = this.failOnBotErrors
+      ? this.botErrors.unexpected().map(crashed)
+      : [];
     await this.client?.destroy();
     try {
       this.mock.assertNoUnhandledRequests();
-    } finally {
-      await this.mock.close();
+    } catch (error) {
+      failures.unshift(error as Error);
     }
+    await this.mock.close();
+    if (failures.length === 1) throw failures[0]!;
+    // Vitest reports each error of an AggregateError as its own.
+    if (failures.length) throw new AggregateError(failures);
   }
 
   private g(guild: Guild) {
@@ -2186,6 +2247,18 @@ export interface DiscordOptions {
    * ```
    */
   shards?: number | undefined;
+  /**
+   * Whether a crash in the bot fails the test. Default: true.
+   *
+   * A crash is an error the bot didn't catch, or one it logged with `console` that only a bug raises: a
+   * `TypeError`, `ReferenceError` or `RangeError`, or discord.js saying it was misused, such as "The
+   * reply to this interaction has already been sent or deferred". A refusal from Discord, an outside
+   * service that's down or a plain `Error` can be logged without failing the test.
+   *
+   * To expect one crash, use `discord.waitForBotError` and leave this on.
+   * @example await createDiscord({ failOnBotErrors: false });
+   */
+  failOnBotErrors?: boolean | undefined;
 }
 
 const PRIVILEGED = [
@@ -2206,6 +2279,7 @@ export async function createDiscord(
     quietTimeMs = 100,
     privilegedIntents = PRIVILEGED,
     shards = 1,
+    failOnBotErrors = true,
   } = options;
   const notPrivileged = privilegedIntents.find((i) => !PRIVILEGED.includes(i));
   if (notPrivileged !== undefined)
@@ -2224,11 +2298,13 @@ export async function createDiscord(
     throw new Error(
       `discordjs-test-kit: shards must be a whole number, 1 or more, not ${String(shards)}`,
     );
-  return new Discord(
-    await createDiscordMock({
-      shards,
-      privilegedIntents: privilegedIntents.reduce((all, i) => all | i, 0),
-    }),
-    quietTimeMs,
-  );
+  let discord: Discord | undefined;
+  // Before the first await: after it, vitest may take another concurrent test for the current one.
+  onTestFinished(() => discord?.["close"]());
+  const mock = await createDiscordMock({
+    shards,
+    privilegedIntents: privilegedIntents.reduce((all, i) => all | i, 0),
+  });
+  discord = new Discord(mock, quietTimeMs, failOnBotErrors);
+  return discord;
 }

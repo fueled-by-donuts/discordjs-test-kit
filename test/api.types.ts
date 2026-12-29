@@ -120,6 +120,8 @@ void alice.runCommand(challengesChannel, "jion");
 // A wait given as text
 // @ts-expect-error
 void createDiscord({ quietTimeMs: "50" });
+// @ts-expect-error
+void createDiscord({ failOnBotErrors: "no" });
 // A misspelled setting
 // @ts-expect-error
 void createDiscord({ quietMs: 50 });
