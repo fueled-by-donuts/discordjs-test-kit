@@ -16,6 +16,7 @@ Add tests for this discord.js bot with discordjs-test-kit.
 3. Make the bot's Client accept client options, as the skill shows.
 4. Write one test per thing a user does with the bot: each slash command, button and message flow, acting as members and asserting what they see.
 5. Run the tests. If one fails with "unhandled requests", the kit doesn't support that Discord route or field yet: tell me which, and don't stub it. If one fails on the bot's behaviour, show me.
+6. Check that each test can fail, as the skill's "Can this test fail?" section shows: break the bot, see the test go red, undo the break. Tell me which breaks no test noticed.
 ```
 
 The prompt points at the skill inside `node_modules`, so the agent reads the version you installed.

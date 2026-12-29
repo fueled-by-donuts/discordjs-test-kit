@@ -137,6 +137,45 @@ One test is one journey a user takes: arrange the server, act as members, assert
 
 Stub third parties (an AI model, a music source, a payment API) the way you would anywhere. Never stub Discord or discord.js. Before asserting "exactly one reply" or "no reply", `await discord.waitForIdle()`; never a sleep.
 
+## Can this test fail?
+
+A test that passes on a working bot may also pass on a broken one. Before you call a test done:
+
+1. Run it on the bot as it is. It passes.
+2. Break what it covers in the bot's code, the way someone could by mistake.
+3. Run it again. It must fail for the reason you expect, not because the test timed out.
+4. Undo the break, and check with `git diff` that the bot's code is back as it was.
+
+If it still passes at step 3, add the missing assertion, usually to the same test.
+
+On real bots, every test stayed green through breaks like these:
+
+| Break the bot like this                                        | What makes a test fail                                                                                                                         |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Take out `deferReply`, and reply after the slow work           | Make Discord slow, as below: a late answer fails with "the bot didn't answer within 3s"                                                        |
+| Take out `flags: MessageFlags.Ephemeral`                       | `expect(discord.messages(channel)).toEqual([])` after the command, or check `reply.flags`                                                      |
+| Take out `allowedMentions`                                     | A member types `@everyone`; assert `mention_everyone` is false                                                                                 |
+| Take out the check on which server or channel it is            | Act in a second `discord.guild(…)` or another channel, `await discord.waitForIdle()`, then assert that the bot did nothing there               |
+| Take out the check on who pressed, or whether they still may   | Another member presses the button; a moderator loses the role between the command and the press                                                |
+| Handle the same thing twice                                    | `await Promise.all([alice.click(menu, "I won"), alice.click(menu, "I won")])`, or `disconnect` and `reconnect`, then assert there's one result |
+| Stop saving something                                          | Start the bot again on the same database, and assert that it still knows                                                                       |
+| Read other bots' posts, or delete messages that aren't its own | A member with `{ bot: true }` posts; assert that nothing answers it, and that its message is still there                                       |
+| Remove a command or an event listener                          | One test per command and per event the bot listens to                                                                                          |
+
+To make Discord slow, answer the bot's own request with a rate limit that ends. discord.js waits and tries again, so a bot that defers first passes:
+
+```ts
+const recover = discord.answerWith(
+  "PUT",
+  "/guilds/:guild/members/:member/roles/:role",
+  respond.rateLimited({ retryAfter: 4 }),
+);
+setTimeout(recover, 1_000);
+const reply = await alice.runCommand(general, "color"); // give this test a 10 s timeout
+```
+
+If the bot picks at random, a test can pass by luck. Fix the pick, for example with `vi.spyOn(Math, "random").mockReturnValue(0)`.
+
 ## Red lines
 
 - No `vi.mock("discord.js")`, no hand-built interactions, no `as unknown as` casts, no spies on `interaction.reply`. If the test needs one, the mock is missing a feature: say so.
