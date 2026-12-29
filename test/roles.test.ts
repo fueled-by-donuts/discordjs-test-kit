@@ -2,8 +2,10 @@
 import {
   AuditLogEvent,
   Client,
+  Constants,
   Events,
   GatewayIntentBits,
+  GuildFeature,
   Routes,
   type APIRole,
   type GuildAuditLogsEntry,
@@ -12,9 +14,12 @@ import { expect, it } from "vitest";
 import { createDiscord, Permission } from "../src/index.js";
 
 /** Roles from the lowest: vip, helpers, the moderator's, then the bot's. */
-async function world(permissions = Permission.ManageRoles) {
+async function world(
+  permissions = Permission.ManageRoles,
+  options: { gradientRoles?: boolean } = {},
+) {
   const discord = await createDiscord();
-  const server = discord.guild("g");
+  const server = discord.guild("g", options);
   const vip = discord.role(server, "vip");
   const helpers = discord.role(server, "helpers");
   const alice = discord.member(server, "Alice");
@@ -387,6 +392,46 @@ it("gives a role its color, whichever way the bot names it", async () => {
   expect([created, red.color]).toEqual([0xff0000, 0x0000ff]);
   expect(red.colors.secondaryColor).toBeNull();
   expect(old.colors.primary_color).toBe(0x00ff00);
+});
+
+it("gives a role two colors, or the holographic three, on a server with gradient roles", async () => {
+  // Arrange
+  const { guild } = await world(undefined, { gradientRoles: true });
+  const { Primary, Secondary, Tertiary } = Constants.HolographicStyle;
+
+  // Act
+  const role = await guild.roles.create({
+    name: "sunset",
+    colors: { primaryColor: 0xff0000, secondaryColor: 0xffaa00 },
+  });
+  const created = { ...role.colors };
+  await role.setColors({
+    primaryColor: Primary,
+    secondaryColor: Secondary,
+    tertiaryColor: Tertiary,
+  });
+
+  // Assert
+  expect(guild.features).toContain(GuildFeature.EnhancedRoleColors);
+  expect(created).toEqual({
+    primaryColor: 0xff0000,
+    secondaryColor: 0xffaa00,
+    tertiaryColor: null,
+  });
+  expect(role.colors.tertiaryColor).toBe(Tertiary);
+});
+
+it("refuses a role with two colors on a server without gradient roles", async () => {
+  // Arrange
+  const { guild } = await world();
+  const role = await guild.roles.create({ name: "plain" });
+
+  // Act
+  const edited = role.setColors({ primaryColor: 1, secondaryColor: 2 });
+
+  // Assert
+  await expect(edited).rejects.toMatchObject({ code: 670006 });
+  expect(guild.features).not.toContain(GuildFeature.EnhancedRoleColors);
 });
 
 it("knows the bot's own role, which nobody can hand out", async () => {

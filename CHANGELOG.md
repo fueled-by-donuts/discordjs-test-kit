@@ -17,7 +17,8 @@ Discord refuses these, so the kit does too:
 - A slowmode over 21,600 seconds on a new thread or post.
 - A webhook in a category, or named "everyone".
 - A sound that isn't one, such as `Buffer.from("fake")` (50110).
-- A role with two colors on a server without that feature (670006), and giving someone @everyone.
+- A role with two or three colors (670006), unless the test makes the server with `discord.guild("SIN", { gradientRoles: true })`.
+- Giving someone @everyone.
 - A `limit` outside its range in a list, such as `messages.fetch({ limit: 101 })`, a search for members without a text, and a voter list for an answer the poll can't have.
 - The same id twice in `allowedMentions`, or an id that isn't one.
 - AutoMod: an empty keyword, an alert to a channel that can't take it, and an exempt role or channel that doesn't exist.
@@ -45,6 +46,7 @@ These no longer do anything:
 ### Added
 
 - `alice.click(board, { row: 2, column: 3 })` presses a button by where it is, counted from 1, for a game's board or any message whose buttons look the same. A select menu takes a row, and so does the button beside a Components V2 section. If there's no button there, the error lists the rows.
+- `discord.guild(name, { gradientRoles: true })` makes a server whose roles can have two colors, or Discord's holographic three, as on a boosted server.
 - Scheduled events: a GIF as cover, removing the cover, and moving an event between a voice channel and a place.
 - Thread members with their server member, `thread.members.fetch({ withMember: true })`.
 

@@ -649,7 +649,12 @@ export class DiscordMock {
     {
       shard,
       ...opts
-    }: { ownerId?: string; community?: boolean; shard?: number } = {},
+    }: {
+      ownerId?: string;
+      community?: boolean;
+      gradientRoles?: boolean;
+      shard?: number;
+    } = {},
   ) {
     const guild = this.state.createGuild({
       name,

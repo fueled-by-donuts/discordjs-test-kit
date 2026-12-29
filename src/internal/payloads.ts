@@ -71,8 +71,10 @@ export function computePermissions(
 }
 
 /** resources/guild#guild-object-guild-features: the ones the World has. */
-export const featuresOf = (guild: GuildRecord): GuildFeature[] =>
-  guild.community ? [GuildFeature.Community] : [];
+export const featuresOf = (guild: GuildRecord): GuildFeature[] => [
+  ...(guild.community ? [GuildFeature.Community] : []),
+  ...(guild.gradientRoles ? [GuildFeature.EnhancedRoleColors] : []),
+];
 
 /** The guild object (resources/guild#guild-object): what REST answers and GUILD_UPDATE carries. */
 export function guildPayload(guild: GuildRecord) {

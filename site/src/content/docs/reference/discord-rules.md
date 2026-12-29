@@ -139,6 +139,7 @@ Sending, editing, replying and following up over a limit gets 400 with 50035. A 
 - Moving roles needs Manage Roles. A move renumbers the server's roles from 1, and sends `GUILD_ROLE_UPDATE` for each one that changed.
 - Moving a role above the bot's highest: 400 with 50013 (checked nightly).
 - Members with Manage Roles give, remove, edit and move roles below their own highest.
+- A role with two colors takes a server with gradient roles (`discord.guild(name, { gradientRoles: true })`). Otherwise 670006 (checked nightly). Three colors are supported only with Discord's holographic values.
 - Role icons are not supported.
 
 ## Channel overwrites
