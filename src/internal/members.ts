@@ -65,24 +65,37 @@ const roleProblems = ({
   ...outOfRange(["permissions"], permissions, 0, Infinity),
 ];
 
-/** An icon or a gradient takes a boosted server. */
-const roleExtras = ({
-  icon,
-  unicode_emoji,
-  colors,
-}: Record<string, unknown>) => {
+/**
+ * An icon takes a server with ROLE_ICONS, which no server here has, and a second or third color one with
+ * ENHANCED_ROLE_COLORS (discord-api-docs topics/permissions#role-object-role-colors-object).
+ */
+const roleExtras = (
+  mock: DiscordMock,
+  guild: GuildRecord,
+  { icon, unicode_emoji, colors }: Record<string, unknown>,
+) => {
   if (icon || unicode_emoji)
     return respond.error(
       403,
       50101,
       "This server needs more boosts to perform this action",
     );
-  const { secondary_color, tertiary_color } = (colors ?? {}) as Partial<
-    APIRole["colors"]
-  >;
-  return secondary_color != null || tertiary_color != null
-    ? respond.error(403, 670006, "Missing guild feature")
-    : undefined;
+  const { primary_color, secondary_color, tertiary_color } = (colors ??
+    {}) as Partial<APIRole["colors"]>;
+  if (secondary_color == null && tertiary_color == null) return undefined;
+  if (!guild.gradientRoles)
+    return respond.error(403, 670006, "Missing guild feature");
+  // "When sending `tertiary_color` the API enforces the role color to be a holographic style with
+  // values of" these three. What it does with others wasn't checked.
+  const holographic =
+    primary_color === 11127295 &&
+    secondary_color === 16759788 &&
+    tertiary_color === 16761760;
+  return tertiary_color == null || holographic
+    ? undefined
+    : mock.rest.gap(
+        "a role with three colors other than Discord's holographic ones (11127295, 16759788 and 16761760)",
+      );
 };
 
 const nickProblems = (nick: unknown) => tooLong(["nick"], nick, 32);
@@ -817,7 +830,7 @@ export function registerMemberRoutes(
         !grantable(guild, body.permissions)
       )
         return respond.missingPermissions();
-      const extras = roleExtras(body);
+      const extras = roleExtras(mock, guild, body);
       if (extras) return extras;
       const everyone = guild.roles.get(guild.id)!;
       const role: APIRole = {
@@ -858,7 +871,7 @@ export function registerMemberRoutes(
         !grantable(guild, body.permissions)
       )
         return respond.missingPermissions();
-      const extras = roleExtras(body);
+      const extras = roleExtras(mock, guild, body);
       if (extras) return extras;
       const { permissions } = body;
       editRole(

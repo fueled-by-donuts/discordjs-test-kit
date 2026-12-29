@@ -169,6 +169,8 @@ export interface GuildRecord {
   ownerId: string;
   /** A Community server, the only kind with stage channels. */
   community: boolean;
+  /** Has the ENHANCED_ROLE_COLORS feature, which a role with several colors takes. */
+  gradientRoles: boolean;
   roles: Map<string, APIRole>;
   members: Map<string, APIGuildMember>;
   bans: Map<string, APIBan>;
@@ -316,6 +318,7 @@ export class DiscordState extends EventEmitter<{
     name: string;
     ownerId?: string;
     community?: boolean;
+    gradientRoles?: boolean;
   }): GuildRecord {
     const id = input.id ?? snowflake();
     // Every role is copied from @everyone. Discord sends `description` on roles (the contract run
@@ -339,6 +342,7 @@ export class DiscordState extends EventEmitter<{
       id,
       name: input.name,
       community: input.community ?? false,
+      gradientRoles: input.gradientRoles ?? false,
       // Never the bot by default: owners bypass every permission check, which would hide permission bugs.
       ownerId:
         input.ownerId ??
