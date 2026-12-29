@@ -24,7 +24,7 @@ export default defineConfig({
         {
           icon: "github",
           label: "GitHub",
-          href: "https://github.com/veksen-enterprises/discordjs-test-kit",
+          href: "https://github.com/fueled-by-donuts/discordjs-test-kit",
         },
       ],
       plugins: [
@@ -56,7 +56,7 @@ export default defineConfig({
           sidebar: { label: "API reference", collapsed: true },
           typeDoc: {
             sourceLinkTemplate:
-              "https://github.com/veksen-enterprises/discordjs-test-kit/blob/{gitRevision}/{path}#L{line}",
+              "https://github.com/fueled-by-donuts/discordjs-test-kit/blob/{gitRevision}/{path}#L{line}",
           },
         }),
       ],
