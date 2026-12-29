@@ -25,3 +25,5 @@ A bot in many servers splits them between several connections to Discord, called
 discord.js's `ShardingManager` starts each shard in a process of its own, where a test can't reach the client, so the kit can't test it. `start` refuses a client made after a `ShardingManager` in the same process. Without that, `client.shard.broadcastEval` and `client.shard.fetchClientValues` could wait forever for an answer.
 
 Test the file the manager starts instead: import the bot from it, and give its client `shardCount: 2` in the test. `client.shard` is `null` there, as it is whenever no manager started the bot.
+
+`start` also refuses the bot when the test sets `SHARDING_MANAGER` itself. If your bot only starts when `client.shard` exists, set it before the client is made, then `delete process.env.SHARDING_MANAGER` before `discord.start`.
