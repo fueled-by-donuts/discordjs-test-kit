@@ -37,6 +37,7 @@ import {
   type DiscordMock,
   type FileUpload,
   type InteractionRun,
+  type Position,
   type UserMessage,
 } from "./internal/mock.js";
 import { computePermissions, Permission } from "./internal/payloads.js";
@@ -65,7 +66,12 @@ import { shardOf } from "./internal/snowflake.js";
 export { respond } from "./internal/rest.js";
 export type { RestResponse } from "./internal/rest.js";
 export { Permission };
-export type { BotMessage, FileUpload, UserMessage } from "./internal/mock.js";
+export type {
+  BotMessage,
+  FileUpload,
+  Position,
+  UserMessage,
+} from "./internal/mock.js";
 
 declare const kind: unique symbol;
 declare const inGuild: unique symbol;
@@ -244,7 +250,10 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
     form?: Form<G>,
   ): Promise<Message<G>>;
   /**
-   * Presses the button labelled `label` on `message` (or showing that emoji, when it has no label).
+   * Presses the button labelled `button` on `message` (or showing that emoji, when it has no label).
+   * When several look the same, as on a game's board, say where it is: `{ row, column }`, counted
+   * from 1. A select menu takes a row too. The button beside a Components V2 section is in no row:
+   * press it by its label.
    * Resolves with the message visible afterwards: the same one when the bot updates it in place.
    * @example
    * ```ts
@@ -255,11 +264,14 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
    * // The bot edited the message in place: the object you hold shows it.
    * await alice.click(leaderboard, "Next");
    * expect(leaderboard.embeds[0]?.footer?.text).toBe("Page 2 of 3");
+   *
+   * // Every tile looks the same: press the third one in the second row.
+   * await alice.click(board, { row: 2, column: 3 });
    * ```
    */
   click<H extends G>(
     message: Message<H>,
-    label: string | RegExp,
+    button: string | RegExp | Position,
     form?: Form<G>,
   ): Promise<Message<H>>;
   /**
@@ -1792,11 +1804,11 @@ class MemberActor {
 
   async click(
     message: APIMessage,
-    label: string | RegExp,
+    button: string | RegExp | Position,
     form?: Form,
   ): Promise<APIMessage> {
     await this.botSettled();
-    return this.answer(this.actor().clickButton(message, label), form);
+    return this.answer(this.actor().clickButton(message, button), form);
   }
 
   async select(

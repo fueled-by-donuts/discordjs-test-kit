@@ -63,6 +63,7 @@ it("should record the result when the winner reports", async () => {
 | use a command from the Apps menu                 | `await alice.runUserCommand(channel, "View Profile", bob)`, or `runMessageCommand(channel, "Quote", message)`                                       |
 | check autocomplete suggestions                   | `const choices = await alice.typeInOption(channel, "docs", "query", "Promise.al")`                                                                  |
 | press a button                                   | `await alice.click(message, "Join Ladder")` (its label, or its emoji)                                                                               |
+| press a button that looks like the others        | `await alice.click(board, { row: 2, column: 3 })`, counted from 1                                                                                   |
 | fill the form (modal) the bot opens              | `await alice.click(panel, "Report", { Reason: "spam" })`: the form as the last argument, by field label                                             |
 | reach the thread the bot started from a post     | `const thread = await discord.waitForThreadFrom(post)`, whatever the bot named it                                                                   |
 | reach a thread the bot started                   | `const thread = await discord.waitForThread(channel, "ticket-alice")`, then `discord.waitForMessage(thread, …)` or `alice.post(thread, …)`          |
