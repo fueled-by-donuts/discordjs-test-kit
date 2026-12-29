@@ -14,6 +14,11 @@ npm run build     # static site in site/dist
 - The API reference is generated from `../src/index.ts` on every build (not committed).
 - The header's wordmark is `src/assets/wordmark.svg`, drawn by `scripts/wordmark.py` (its header
   has the commands), so the site loads only Archivo's weight axis, not the width axis.
+- Every page is also Markdown at its address plus `.md` (`src/pages/[...slug].md.ts`), for agents.
+- `public/_worker.js` runs on Cloudflare Pages before each page: it answers `Accept: text/markdown`
+  with the Markdown, and redirects old and guessed addresses. A renamed page gets a line there.
+  `npm run dev` doesn't run it; `npx wrangler pages dev dist` does. It counts toward the
+  Workers plan's daily requests.
 - `SITE_URL` sets the absolute URLs in `llms.txt` and the sitemap. It defaults to localhost.
 
 ## Deploying to Cloudflare Pages

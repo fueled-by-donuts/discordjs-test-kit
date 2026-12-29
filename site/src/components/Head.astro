@@ -5,9 +5,13 @@ import Default from "@astrojs/starlight/components/Head.astro";
 // in the fallback (src/styles/custom.css), so JetBrains Mono can swap in late without a shift.
 // A relative path because the package exports only its CSS.
 import archivo from "../../node_modules/@fontsource-variable/archivo/files/archivo-latin-wght-normal.woff2?url";
+// The page as Markdown, and the index of all of them, for agents.
+const markdown = `${Astro.url.pathname.replace(/\/$/, "") || "/index"}.md`;
 ---
 
 <Default />
+<link rel="alternate" type="text/markdown" href={markdown} />
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
 <link rel="preload" href={archivo} as="font" type="font/woff2" crossorigin />
 <script
   is:inline

@@ -2,15 +2,20 @@ import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import starlightLlmsTxt from "starlight-llms-txt";
 import starlightTypeDoc, { typeDocSidebarGroup } from "starlight-typedoc";
+import { markdownIndex } from "./src/docs-index.mjs";
+
+// Absolute URLs in llms.txt and the sitemap. The deploy sets SITE_URL to the public address.
+const site = process.env.SITE_URL || "http://localhost:4321";
 
 export default defineConfig({
-  // Absolute URLs in llms.txt and the sitemap. The deploy sets SITE_URL to the public address.
-  site: process.env.SITE_URL || "http://localhost:4321",
+  site,
   integrations: [
     starlight({
       title: "discordjs-test-kit",
       description:
         "A fake Discord that a stock discord.js bot logs in to, so a test runs the bot as it ships.",
+      // src/pages/404.astro
+      disable404Route: true,
       components: {
         Head: "./src/components/Head.astro",
         SiteTitle: "./src/components/SiteTitle.astro",
@@ -47,8 +52,18 @@ export default defineConfig({
           ],
           demote: ["api/**"],
           exclude: ["api/**"],
-          details:
-            "Writing tests for a bot? Install the package and follow the skill it ships at node_modules/discordjs-test-kit/skills/discordjs-test-kit/SKILL.md: the same text as the Testing guide page in these docs.",
+          details: `A test runs the bot's commands, presses its buttons and reads its replies as a member would, with the bot's real code on the real discord.js. It's for anyone with a discord.js 14 bot who tests with Vitest. It needs no bot token, no test server and no account.
+
+- Price: free and open source, under the MIT license.
+- Needs: discord.js 14.26.4 or later, Vitest 4.1.2+ or 5, and Node 22, 24 or 26. It doesn't run in Jest.
+- Install: \`npm install --save-dev discordjs-test-kit\`
+- Then follow the skill in the package: \`node_modules/discordjs-test-kit/skills/discordjs-test-kit/SKILL.md\`. The Testing guide page below is the same text.
+
+Every page below is Markdown. For a page's address without \`.md\`, add it, or send \`Accept: text/markdown\`. Read the pages you need: the documentation sets at the end hold them all in one file, which is long enough for some tools to cut.
+
+${markdownIndex(site)}`,
+          // The link beside each heading, which reads as "Section titled …" in text.
+          customSelectors: { all: [".sl-anchor-link"] },
           // Collapsing whitespace runs the testing guide's heading into its first paragraph.
           minify: { whitespace: false },
         }),
