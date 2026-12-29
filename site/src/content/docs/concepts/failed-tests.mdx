@@ -1,6 +1,6 @@
 ---
 title: When a test fails
-description: What fails a test besides its assertions.
+description: What fails a test besides its assertions, and the log a failed test prints.
 sidebar:
   order: 5
 ---
@@ -32,3 +32,24 @@ If the bot has no `client.on("error", …)`, an error in a listener ends its pro
 - One it sends to a logger that doesn't use `console`, such as pino or winston writing to a file or to the process's output.
 - One logged as its message alone. `console.error(error)` and `console.error(error.stack)` are recognised, `console.error(error.message)` isn't.
 - One logged to a console method the test has replaced since `createDiscord()`, such as with `vi.spyOn(console, "error").mockImplementation(() => {})`. The kit still sees what's logged through a spy set before `createDiscord()`.
+
+## What happened
+
+A test that fails prints what happened in it, in order: what members did, the events the bot was sent, its requests with Discord's answers, and its crashes. This is the test above when it doesn't wait for the crash:
+
+```
+discordjs-test-kit: what happened in this test, in seconds since createDiscord()
+  0.129  discord  start()
+  0.136  bot      GET /gateway/bot → 200
+  0.155  event    ready
+  0.156  event    guildCreate My Server
+  0.160  alice    post(#general, { content: "!stats" })
+  0.204  event    messageCreate "!stats" from alice in #general
+  0.231  crash    TypeError: Cannot destructure property 'total' of 'wins.get(...)' as it is undefined. (src/stats.ts:19:13)
+```
+
+A request shows Discord's answer, with the code and message of a refusal: `PUT /guilds/My Server/bans/alice → 403 50013 Missing Permissions`.
+
+Ids are replaced by names, and tokens by `<token>`. The log keeps the last 100 lines.
+
+It's written with `console.error`, so `silent: true` in your vitest config hides it. `silent: "passed-only"` doesn't.

@@ -25,7 +25,7 @@ type Path = Problem["path"];
 // interactions/application-commands#application-command-object-application-command-naming.
 const NAME = /^[-_'\p{L}\p{N}\p{sc=Deva}\p{sc=Thai}]+$/u;
 const OPTION_TYPES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-const isNesting = (type: unknown) =>
+export const isNesting = (type: unknown) =>
   type === ApplicationCommandOptionType.Subcommand ||
   type === ApplicationCommandOptionType.SubcommandGroup;
 

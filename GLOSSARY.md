@@ -84,6 +84,11 @@ _Avoid_: stub, mock (as a verb), intercept
 Every request the bot made, in order, with its status. Tests assert on it when
 the request itself is the behaviour, such as retry counts.
 
+**Journal**:
+What happened in one test, in order: Actors' actions, Dispatches, the Request log with its answers,
+and Bot errors. A failed test prints it.
+_Avoid_: transcript, trace, history (a channel has one)
+
 **Bot error**:
 An error the bot didn't handle, or logged although only a bug raises it (a TypeError, a misuse of
 discord.js). It fails the test unless the test waits for it. "A crash" in what bot authors read.

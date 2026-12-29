@@ -74,6 +74,7 @@ import { registerGuildRoutes } from "./guilds.js";
 import { answerHttps } from "./https-port.js";
 import { pictureFrom } from "./images.js";
 import { deleteInvite, registerInviteRoutes } from "./invites.js";
+import { Journal } from "./journal.js";
 import {
   channelEditError,
   choicesLimitError,
@@ -430,7 +431,8 @@ export class InteractionRun extends EventEmitter<{ change: [] }> {
 
 export class DiscordMock {
   readonly state = new DiscordState();
-  readonly rest = new RestRouter();
+  readonly journal = new Journal(this);
+  readonly rest = new RestRouter((request) => this.journal.request(request));
   // Real tokens start with the bot's id in base64, and bots such as Needle decode it to find their
   // application id. Shape inferred from tokens in the wild, not documented.
   /** Who owns the application in the developer portal; start's appOwner sets it to a member. */
@@ -472,7 +474,10 @@ export class DiscordMock {
       token: this.token,
       privilegedIntents: this.privilegedIntents,
       recordGap: (what) => void this.rest.gap(what),
-      onDispatch: () => this.activity.emit("change"),
+      onDispatch: (t, d) => {
+        this.journal.dispatch(t, d);
+        this.activity.emit("change");
+      },
       onVoiceStateUpdate: (d, reply) =>
         void botVoiceStateUpdate(this, d, reply).catch((error: Error) =>
           this.rest.gap(error.message),
@@ -4224,15 +4229,23 @@ export function readable(
     .join("\n");
 }
 
-/** Names a message by the start of what a user reads in it, for error messages. */
-export function shown(message: APIMessage): string {
+export const cut = (text: string, length: number) =>
+  text.length > length ? `${text.slice(0, length - 1)}…` : text;
+
+/**
+ * Names a message by the start of what a user reads in it, for error messages. `clean` takes out what
+ * mustn't be printed, before the text is cut.
+ */
+export function shown(
+  message: APIMessage,
+  clean = (text: string) => text,
+): string {
   const text = readable(message).split("\n").find(Boolean);
-  if (!text) return "a message with no text";
-  return JSON.stringify(text.length > 40 ? `${text.slice(0, 39)}…` : text);
+  return text ? JSON.stringify(cut(clean(text), 40)) : "a message with no text";
 }
 
 /** Every component on `message`, nested ones included (rows, and Components V2 containers and accessories). */
-function componentsIn(
+export function componentsIn(
   message: Pick<APIMessage, "components">,
 ): APIMessageComponent[] {
   const found: APIMessageComponent[] = [];
@@ -4246,7 +4259,7 @@ function componentsIn(
   return found;
 }
 
-function buttonLabel(button: APIButtonComponent): string {
+export function buttonLabel(button: APIButtonComponent): string {
   if (button.style === ButtonStyle.Premium) return "(no label)";
   return button.label ?? button.emoji?.name ?? "(no label)";
 }

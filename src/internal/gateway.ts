@@ -74,8 +74,8 @@ export interface GatewayOptions {
   privilegedIntents: number;
   /** Records something the bot asked for that the Mock doesn't model, so the test fails on it. */
   recordGap: (what: string) => void;
-  /** Called on every Dispatch, so the Mock can tell when the bot has something to react to. */
-  onDispatch?: () => void;
+  /** Called on every Dispatch, for the Journal and to tell when the bot has something to react to. */
+  onDispatch?: (t: string, d: unknown) => void;
   /** Op 4 from the bot; `reply` dispatches to the session that sent it alone. */
   onVoiceStateUpdate?: (
     d: GatewayVoiceStateUpdateData,
@@ -414,7 +414,7 @@ export class Gateway {
 
   private send(session: Session, t: string, d: unknown) {
     const payload = { op: GatewayOpcodes.Dispatch, t, s: ++session.seq, d };
-    this.options.onDispatch?.();
+    this.options.onDispatch?.(t, d);
     if (session.socket) this.write(session.socket, payload);
     else session.missed.push(payload);
   }

@@ -46,7 +46,7 @@ npm run format:check  # oxfmt (check only)
 - `src/internal/mock.ts` — `createDiscordMock`, world building, Actors, built-in Routes
 - `src/internal/state.ts` — the Model
 - `src/internal/rest.ts` — Route matching, Overrides, the Request log, `respond.*`
-- `src/internal/bot-errors.ts` — the crashes in the bot that fail a test
+- `src/internal/journal.ts`, `bot-errors.ts` — what a failed test prints, and the crashes that fail one
 - `src/internal/gateway.ts` — Sessions, identify/resume, intent-filtered Dispatches
 - `src/internal/payloads.ts` — permission computation, Gateway payload builders
 - `test/fixtures/bot.ts` — a small stock bot the tests drive

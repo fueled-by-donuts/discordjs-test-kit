@@ -10,11 +10,12 @@ import {
   type APIUser,
 } from "discord-api-types/v10";
 import type { ApplicationCommandDataResolvable, Client } from "discord.js";
-import { onTestFinished } from "vitest";
+import { onTestFailed, onTestFinished } from "vitest";
 import { recordAudit } from "./internal/audit.js";
 import {
   BotErrors,
   crashed,
+  crashLine,
   errorLine,
   errorText,
 } from "./internal/bot-errors.js";
@@ -608,6 +609,9 @@ interface Joining<G extends string> {
 
 const FIND_TIMEOUT_MS = 2000;
 
+/** The console before any test silences it. */
+const printError = console.error.bind(console);
+
 /** How long the bot must have sent nothing before the test's end shuts it down: longer than between two requests in a row. */
 const LAST_REQUESTS_MS = 20;
 
@@ -678,6 +682,14 @@ class Discord {
   /** Messages the bot created or edited since the latest action: the ones `waitForMessage` and `waitForDM` look at. */
   private readonly written = new Set<APIMessage>();
   private readonly markAction = () => this.written.clear();
+  /** Writes what the test did to the world in the log. */
+  private log(method: string, ...args: unknown[]) {
+    this.mock.journal.action("discord", method, args);
+  }
+  private acted(method: string, ...args: unknown[]) {
+    this.log(method, ...args);
+    this.markAction();
+  }
   private readonly botErrors: BotErrors;
 
   constructor(
@@ -685,7 +697,8 @@ class Discord {
     private readonly quietTimeMs: number,
     private readonly failOnBotErrors: boolean,
   ) {
-    this.botErrors = new BotErrors(() => {
+    this.botErrors = new BotErrors((found) => {
+      this.mock.journal.crash(crashLine(found));
       // A crash counts as activity, so `waitForBotError` looks again.
       this.mock.activity.emit("change");
     });
@@ -941,6 +954,10 @@ class Discord {
   ): Promise<void> {
     refuseOldDiscordJs(client);
     refuseShardingManager(client);
+    this.log("start", {
+      permissions: options.permissions,
+      commands: options.commands?.length,
+    });
     this.client = client;
     this.markAction();
     hookCollectors(client);
@@ -977,6 +994,7 @@ class Discord {
    * @example const recover = discord.answerWith("GET", "/attachments/:channel/:id/:name", respond.serverError(503));
    */
   answerWith(method: string, path: string, response: RestResponse): () => void {
+    this.log("answerWith", method, path, response.status);
     return this.mock.use(method, path, () => response);
   }
 
@@ -994,6 +1012,7 @@ class Discord {
   disconnect(): void {
     if (!this.client)
       throw new Error("discordjs-test-kit: disconnect needs a started bot");
+    this.log("disconnect");
     this.mock.gateway.goDown();
   }
 
@@ -1018,6 +1037,7 @@ class Discord {
   async reconnect(): Promise<void> {
     if (!this.client)
       throw new Error("discordjs-test-kit: reconnect needs a started bot");
+    this.log("reconnect");
     const waiting = new Set(this.client.ws.shards.keys());
     const ready = on(this.client, "shardReady");
     this.mock.gateway.comeBack();
@@ -1049,7 +1069,7 @@ class Discord {
         `discordjs-test-kit: no command "${command}" in ${record.name}; call this after start`,
       );
     const { users, channels } = this.mock.state;
-    this.markAction();
+    this.acted("setCommandPermissions", guild, command, overrides);
     setCommandPermissions(
       this.mock,
       record,
@@ -1072,7 +1092,7 @@ class Discord {
    * @example discord.kickBot(server); // a bot that cleans up its settings on guildDelete should
    */
   kickBot(guild: Guild): void {
-    this.markAction();
+    this.acted("kickBot", guild);
     this.mock.removeBot(this.g(guild));
   }
 
@@ -1082,13 +1102,13 @@ class Discord {
    * @example discord.startOutage(server); discord.endOutage(server);
    */
   startOutage(guild: Guild): void {
-    this.markAction();
+    this.acted("startOutage", guild);
     this.mock.gateway.startOutage(this.g(guild));
   }
 
   /** Ends `startOutage`: the bot gets the guild again, with `guildAvailable`. */
   endOutage(guild: Guild): void {
-    this.markAction();
+    this.acted("endOutage", guild);
     this.mock.gateway.endOutage(this.g(guild));
   }
 
@@ -1111,6 +1131,7 @@ class Discord {
     who: Member<NoInfer<G>> | Role<NoInfer<G>> | "bot" | "everyone",
     permission: bigint,
   ): void {
+    this.log("deny", channel, who, permission);
     this.overwrite(channel, who, { deny: permission });
   }
 
@@ -1129,6 +1150,7 @@ class Discord {
     who: Member<NoInfer<G>> | Role<NoInfer<G>> | "bot" | "everyone",
     permission: bigint,
   ): void {
+    this.log("allow", channel, who, permission);
     this.overwrite(channel, who, { allow: permission });
   }
 
@@ -1167,6 +1189,7 @@ class Discord {
    * @example await discord.skipTime(60_000); expect(menu.content).toBe("Timed out.");
    */
   async skipTime(ms: number): Promise<void> {
+    this.log("skipTime", ms);
     // The bot may still be setting its timers after its reply, as a collector starts after it. One
     // that starts later is never ended.
     const quietMs = Math.max(this.quietTimeMs, 100);
@@ -1180,7 +1203,7 @@ class Discord {
 
   /** Discord archives `thread` for inactivity: it moves from the active list to the archived one. */
   autoArchive(thread: Thread): void {
-    this.markAction();
+    this.acted("autoArchive", thread);
     this.mock.archiveThread(this.mock.state.requireChannel(thread.id));
   }
 
@@ -1586,14 +1609,32 @@ class Discord {
     guild: Guild<G>,
     user: APIUser,
   ): Member<G> {
-    return new MemberActor(
+    const actor = new MemberActor(
       this.mock,
       this.markAction,
       this.quietTimeMs,
       guild.id,
       user.id,
       user.username,
-    ) as never;
+    );
+    const { journal } = this.mock;
+    // What the test calls goes in the log; what one action calls on `this` doesn't.
+    return new Proxy(actor, {
+      get(target, key) {
+        const value: unknown = Reflect.get(target, key);
+        // Its own fields as they are, so two handles of a member still compare equal.
+        if (
+          typeof value !== "function" ||
+          key === "constructor" ||
+          Object.hasOwn(target, key)
+        )
+          return value;
+        return (...args: unknown[]) => {
+          journal.action(actor.name, String(key), args);
+          return Reflect.apply(value, actor, args);
+        };
+      },
+    }) as never;
   }
 }
 
@@ -2301,6 +2342,11 @@ export async function createDiscord(
   let discord: Discord | undefined;
   // Before the first await: after it, vitest may take another concurrent test for the current one.
   onTestFinished(() => discord?.["close"]());
+  // Vitest runs these after the ones above, and counts what `close` throws, so a test that only fails
+  // there prints its log too (runTest in 4.1.2 and 5.1.0).
+  onTestFailed(({ task }) => {
+    if (discord && !task.fails) printError(discord["mock"].journal.print());
+  });
   const mock = await createDiscordMock({
     shards,
     privilegedIntents: privilegedIntents.reduce((all, i) => all | i, 0),

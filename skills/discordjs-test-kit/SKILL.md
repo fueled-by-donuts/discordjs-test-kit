@@ -145,6 +145,8 @@ Stub third parties (an AI model, a music source, a payment API) the way you woul
 
 The mock names messages by their text and lists what exists. Fix the test from the message, or the bot if the message shows the bot is wrong.
 
+A failed test also prints "what happened in this test" (on stderr): each action, each event the bot was sent, each request with Discord's answer, and crashes. Read it from the last action down. A member's action without an `event` line after it never reached the bot: look for a missing intent, or a channel it can't see. An `event` without a request after it reached a handler that did nothing.
+
 | Error says                                        | Meaning                                                                                                                      |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `/x isn't registered. Registered: …`              | Typo in the test, or the bot didn't register it (check `commands`)                                                           |

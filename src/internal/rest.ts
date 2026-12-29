@@ -111,18 +111,26 @@ export const respond = {
   connectionReset: (): RestResponse => ({ status: 0, dropConnection: "rst" }),
 };
 
+/** A request the bot made. */
+export interface LoggedRequest {
+  method: string;
+  path: string;
+  /** 0 until it's answered. */
+  status: number;
+  body: unknown;
+  /** Its answer, when the bot got no success: a refusal, or a dropped connection. */
+  answer?: RestResponse;
+}
+
 export class RestRouter {
   private builtins: Route[] = [];
   private overrides: Route[] = [];
   /** Every request the bot made, in order. */
-  readonly log: {
-    method: string;
-    path: string;
-    status: number;
-    body: unknown;
-  }[] = [];
+  readonly log: LoggedRequest[] = [];
   /** Gaps: requests the Mock can't answer truthfully. A non-empty list fails `assertNoUnhandledRequests()`. */
   readonly unhandled: string[] = [];
+
+  constructor(private readonly onRequest?: (request: LoggedRequest) => void) {}
 
   /** Record a Gap and answer 404 with code 0, which no real Discord error uses. */
   gap(what: string): RestResponse {
@@ -178,8 +186,9 @@ export class RestRouter {
     const raw = Buffer.concat(chunks);
     const { body, files } = await parseBody(raw, req.headers["content-type"]);
 
-    const entry = { method, path, status: 0, body };
+    const entry: LoggedRequest = { method, path, status: 0, body };
     this.log.push(entry);
+    this.onRequest?.(entry);
     let result: RestResponse | undefined;
     for (const list of [this.overrides, this.builtins]) {
       for (const route of [...list]) {
@@ -207,6 +216,7 @@ export class RestRouter {
 
     result ??= this.gap(`${method} ${path}`);
     entry.status = result.status;
+    if (result.status >= 400 || result.dropConnection) entry.answer = result;
 
     if (result.dropConnection === "rst")
       return void req.socket.resetAndDestroy();
