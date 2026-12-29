@@ -26,6 +26,9 @@ message". By 0.1.1 `thread`, `findThread`, `hearBot` and `idle` waited too, and 
 said so: `find(bob, text)` hid that it waits, that it returns a bot message, and that a member means
 their DMs. JP's bar since: a name the reader can't explain without the docs is a bad name.
 
+**Amended 2026-12-29.** The package also has a command, `check-permissions` (ADR 0009). `src/index.ts`
+is still the only import.
+
 ## Consequences
 
 - The core can change freely; its tests import it by path.

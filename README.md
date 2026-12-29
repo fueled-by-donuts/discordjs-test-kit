@@ -114,6 +114,14 @@ It prints what members did, what the bot was sent, and what the bot asked Discor
 
 A crash fails the test even if the bot logged it and went on. [When a test fails](site/src/content/docs/concepts/failed-tests.mdx) says what counts as one, and how a test expects it.
 
+## Without a permission
+
+```sh
+npx discordjs-test-kit check-permissions
+```
+
+Runs your tests once without each permission they give the bot, and reports where it then crashes or leaves a member without an answer. See [Check permissions](site/src/content/docs/check-permissions.mdx).
+
 ## Discord API coverage
 
 The share of Discord's API the kit's tests reach at each release, counting the REST routes a bot can call and the gateway events. If your bot calls a route, or sends a field, the kit doesn't model, the test fails and names it. [What's missing](site/src/content/docs/reference/missing.md) lists the rest.
@@ -129,6 +137,7 @@ The share of Discord's API the kit's tests reach at each release, counting the R
 - [Discord rules the kit enforces](site/src/content/docs/reference/discord-rules.md), by area
 - [What's missing](site/src/content/docs/reference/missing.md) from Discord's API: areas, fields, and every route and event
 - [When a test fails](site/src/content/docs/concepts/failed-tests.mdx): crashes, and the log a failed test prints
+- [Check permissions](site/src/content/docs/check-permissions.mdx): your tests without each permission the bot has
 - [Discord failing](site/src/content/docs/recipes/discord-failing.mdx): 5xx, rate limits, lost sessions
 - [Several shards](site/src/content/docs/recipes/several-shards.mdx): test a sharded bot, with servers on the shards you pick
 - [Testing guide](skills/discordjs-test-kit/SKILL.md): the skill agents read

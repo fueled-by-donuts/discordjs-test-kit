@@ -1,0 +1,52 @@
+---
+title: Check permissions
+description: Run your tests without each permission your bot has, and find where it crashes or goes silent.
+---
+
+A server's admin can take any permission from your bot, for the whole server or in one channel. This command finds what your bot does then:
+
+```sh
+npx discordjs-test-kit check-permissions
+```
+
+It runs your tests with every permission, then once more for each permission they give the bot, without that one. That covers what you pass to `discord.start` and `discord.allow(channel, "bot", …)`, and what everyone in a server has, such as Send Messages and Embed Links. A test that starts the bot as Administrator is run without each of Discord's permissions, one at a time, with all the others.
+
+Your assertions aren't looked at in those runs, since most fail for good reason. The report lists each test where the bot, without the permission:
+
+- crashed, as in [When a test fails](/concepts/failed-tests/#a-crash-in-the-bot), or
+- left a member without an answer to a command, a button, a menu or a form.
+
+```
+Without Kick Members:
+  mod's /kick got no answer: the bot didn't answer within 3s, so Discord shows the user "The application did not respond"
+    after DELETE /guilds/My Server/members/alice → 403 50013 Missing Permissions
+    in tests/moderation.test.ts > moderation > kicks
+
+Without Embed Links:
+  the bot crashed: DiscordAPIError[50013]: Missing Permissions (src/rules.ts:36:7)
+    after POST /channels/#general/messages "Be kind" → 403 50013 Missing Permissions
+    in tests/rules.test.ts > posts the rules
+
+Fine without: Ban Members, View Channel, Send Messages.
+Found 2 problems. A bot that tells the member what it lacks has none.
+```
+
+What already goes wrong with every permission isn't reported. A bot that answers "I need Ban Members" is fine without it.
+
+## Arguments
+
+What you add goes to vitest, so you can check part of your tests:
+
+```sh
+npx discordjs-test-kit check-permissions tests/moderation
+npx discordjs-test-kit check-permissions -t "bans a member"
+```
+
+It exits with 1 when it finds a problem, and with 2 when it couldn't check, because the tests didn't run or a test's process died, so it can be a CI step. It runs the whole suite once per permission: a suite of 10 seconds with 12 permissions takes at least 2 minutes.
+
+## What it doesn't tell you
+
+- **A server-wide check on what everyone has.** A permission from @everyone, such as Send Messages, is denied to the bot in every channel, and members keep it. `guild.members.me.permissions` still lists it, as it does on Discord; `channel.permissionsFor(guild.members.me)` doesn't.
+- **A message the bot never sent.** Without Send Messages, a bot can't answer `!ping`, and the report doesn't say so. Only commands, buttons, menus and forms owe the member an answer.
+- **What your tests don't reach.** A command without a test isn't checked.
+- **Logged refusals.** A `DiscordAPIError` your bot logs isn't a crash, as long as the member got an answer.

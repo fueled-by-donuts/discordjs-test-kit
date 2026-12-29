@@ -117,6 +117,7 @@ import { registerSoundboardRoutes } from "./soundboard.js";
 import { endStage, registerStageRoutes, startStage } from "./stages.js";
 import {
   DiscordState,
+  EVERYONE_PERMISSIONS,
   type GuildRecord,
   type GuildSettings,
   type Joining,
@@ -142,6 +143,7 @@ import {
   setVoiceState,
 } from "./voice.js";
 import { registerWebhookRoutes } from "./webhooks.js";
+import { Withheld } from "./withheld.js";
 
 export { respond } from "./rest.js";
 export type { RestHandler, RestRequest, RestResponse } from "./rest.js";
@@ -190,6 +192,8 @@ export interface DiscordMockOptions {
   shards?: number;
   /** Discord voids an interaction not acknowledged within 3s. */
   interactionDeadlineMs?: number;
+  /** A permission the bot goes without, whatever grants it. */
+  withheld?: bigint | undefined;
 }
 
 type InteractionState = "pending" | "deferred" | "replied" | "modal";
@@ -375,6 +379,21 @@ export class InteractionRun extends EventEmitter<{ change: [] }> {
     });
   }
 
+  /**
+   * Why the member is left without an answer, or undefined when they got one. Waits for one that may
+   * still come, no longer than Discord would.
+   */
+  async unanswered(): Promise<string | undefined> {
+    try {
+      await this.acknowledged();
+      // Not `this.modal`: the member who sent the form took it.
+      if (this.state !== "modal" && !this.choices) await this.reply();
+      return undefined;
+    } catch (error) {
+      return (error as Error).message.replace("discordjs-test-kit: ", "");
+    }
+  }
+
   /** The choices the bot suggested to this autocomplete interaction. */
   async suggestions(): Promise<{ name: string; value: string | number }[]> {
     await this.acknowledged();
@@ -459,7 +478,11 @@ export class DiscordMock {
   /** Keeps the runnable clock advancing while this mock is open, for interaction deadlines. */
   private readonly releaseClock = runnable.hold();
 
+  private readonly withheld: Withheld | undefined;
+
   constructor(options: DiscordMockOptions = {}) {
+    if (options.withheld !== undefined)
+      this.withheld = new Withheld(this.state, options.withheld);
     this.interactionDeadlineMs = options.interactionDeadlineMs ?? 3_000;
     this.recommendedShards = options.shards ?? 1;
     this.privilegedIntents =
@@ -542,6 +565,15 @@ export class DiscordMock {
     opts?: { once?: boolean },
   ): () => void {
     return this.rest.use(method, path, handler, opts);
+  }
+
+  /** Each interaction so far whose member got no answer, and why. */
+  async unanswered() {
+    const runs = [...this.interactions.values()];
+    const reasons = await Promise.all(runs.map((run) => run.unanswered()));
+    return runs.flatMap((run, i) =>
+      reasons[i] ? [{ run, reason: reasons[i] }] : [],
+    );
   }
 
   /** Throws if the bot hit a route the mock doesn't implement: the mock can't vouch for that code path. */
@@ -892,6 +924,7 @@ export class DiscordMock {
   }
 
   private announceChannel(channel: APIChannel) {
+    this.withheld?.denyIn(channel);
     this.gateway.dispatch(
       GatewayDispatchEvents.ChannelCreate,
       channel,
@@ -937,13 +970,21 @@ export class DiscordMock {
   /** What the bot's invite link grants: a "bot" role with `permissions` in every guild, built or to come. */
   grantBot(permissions: bigint) {
     this.invitePermissions = (this.invitePermissions ?? 0n) | permissions;
-    for (const guild of this.state.guilds.values())
+    this.granted |= permissions;
+    for (const guild of this.state.guilds.values()) {
       this.addBotRole(guild, permissions);
+      for (const id of guild.channelIds)
+        this.withheld?.denyIn(this.state.requireChannel(id));
+    }
   }
+
+  /** Every permission the test gave the bot, wherever it holds it. */
+  granted = EVERYONE_PERMISSIONS;
 
   private addBotRole(guild: GuildRecord, permissions: bigint) {
     const { bot } = this.state;
-    this.createRole(guild, "bot", permissions, [bot], bot.id);
+    const held = this.withheld?.from(permissions) ?? permissions;
+    this.createRole(guild, "bot", held, [bot], bot.id);
   }
 
   /** Deny (or allow) permissions for a role/member in a channel, as a channel overwrite. */
@@ -980,10 +1021,12 @@ export class DiscordMock {
             sameOverwrites(overwritesOf(child), overwritesOf(channel)),
           )
         : [];
-    for (const one of [...synced, channel])
+    for (const one of [...synced, channel]) {
       Object.assign(one, {
         permission_overwrites: structuredClone(overwrites),
       });
+      this.withheld?.denyIn(one);
+    }
     this.gateway.dispatchAll(
       GatewayDispatchEvents.ChannelUpdate,
       [...synced, channel],
@@ -2841,11 +2884,7 @@ export class DiscordMock {
               }))
             : structuredClone(parent ? overwritesOf(parent) : []),
         });
-        this.gateway.dispatch(
-          GatewayDispatchEvents.ChannelCreate,
-          channel,
-          GatewayIntentBits.Guilds,
-        );
+        this.announceChannel(channel);
         // 201 is inferred, not checked; the contract test settles it.
         return respond.json(channel, 201);
       }),

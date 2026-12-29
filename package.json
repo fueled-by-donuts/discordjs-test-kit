@@ -27,6 +27,9 @@
     "type": "git",
     "url": "git+https://github.com/fueled-by-donuts/discordjs-test-kit.git"
   },
+  "bin": {
+    "discordjs-test-kit": "./dist/cli.js"
+  },
   "files": [
     "dist",
     "skills",

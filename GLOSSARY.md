@@ -94,6 +94,11 @@ An error the bot didn't handle, or logged although only a bug raises it (a TypeE
 discord.js). It fails the test unless the test waits for it. "A crash" in what bot authors read.
 _Avoid_: exception, bot failure
 
+**Permission check**:
+The run of a consumer's suite once per permission, each withheld from the bot in turn, that lists the
+Bot errors and unanswered Interaction runs which weren't there with all of them.
+_Avoid_: sweep, permission audit
+
 ### Gateway
 
 **Dispatch**:

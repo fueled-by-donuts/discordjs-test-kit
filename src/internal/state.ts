@@ -13,6 +13,7 @@ import {
   type ChannelFlags,
   type GuildMemberFlags,
   MessageFlags,
+  PermissionFlagsBits as Permission,
   type UserFlags,
   type RoleFlags,
   type APIChannel,
@@ -188,6 +189,20 @@ export interface GuildRecord {
 }
 
 /**
+ * What a new guild's @everyone holds. A new Discord server gives everyone all of these (the test
+ * guild's @everyone), and more, which a bot is granted here.
+ */
+export const EVERYONE_PERMISSIONS =
+  Permission.ViewChannel |
+  Permission.SendMessages |
+  Permission.ReadMessageHistory |
+  Permission.UseApplicationCommands |
+  Permission.EmbedLinks |
+  Permission.SendMessagesInThreads |
+  Permission.Connect |
+  Permission.Speak;
+
+/**
  * The fake Discord's in-memory truth. REST writes mutate it; the gateway
  * announces the mutations. Tests read it to assert what the bot did.
  */
@@ -310,19 +325,7 @@ export class DiscordState extends EventEmitter<{
       icon: null,
       unicode_emoji: null,
       position: 0,
-      // VIEW_CHANNEL | SEND_MESSAGES | READ_MESSAGE_HISTORY | USE_APPLICATION_COMMANDS, plus
-      // EMBED_LINKS | SEND_MESSAGES_IN_THREADS and CONNECT | SPEAK, all of which a new Discord server
-      // gives everyone (the test guild's @everyone). It gives more, which a bot is granted here.
-      permissions: String(
-        (1n << 10n) |
-          (1n << 11n) |
-          (1n << 16n) |
-          (1n << 31n) |
-          (1n << 14n) |
-          (1n << 38n) |
-          (1n << 20n) |
-          (1n << 21n),
-      ),
+      permissions: String(EVERYONE_PERMISSIONS),
       managed: false,
       mentionable: false,
       flags: 0 as RoleFlags,

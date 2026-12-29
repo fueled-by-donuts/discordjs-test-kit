@@ -10,7 +10,7 @@ import {
   type APIUser,
 } from "discord-api-types/v10";
 import type { ApplicationCommandDataResolvable, Client } from "discord.js";
-import { onTestFailed, onTestFinished } from "vitest";
+import { onTestFailed, onTestFinished, type RunnerTask } from "vitest";
 import { recordAudit } from "./internal/audit.js";
 import {
   BotErrors,
@@ -40,6 +40,11 @@ import {
   type UserMessage,
 } from "./internal/mock.js";
 import { computePermissions, Permission } from "./internal/payloads.js";
+import {
+  runningCheck,
+  writeRecord,
+  type Problem,
+} from "./internal/permission-check.js";
 import { setPresence, type PresenceInput } from "./internal/presence.js";
 import type { RestResponse } from "./internal/rest.js";
 import {
@@ -691,6 +696,7 @@ class Discord {
     this.markAction();
   }
   private readonly botErrors: BotErrors;
+  private readonly crashes: Problem[] = [];
 
   constructor(
     private readonly mock: DiscordMock,
@@ -698,7 +704,12 @@ class Discord {
     private readonly failOnBotErrors: boolean,
   ) {
     this.botErrors = new BotErrors((found) => {
-      this.mock.journal.crash(crashLine(found));
+      const crash = crashLine(found);
+      this.crashes.push({
+        what: `the bot crashed: ${crash}`,
+        refused: this.mock.journal.lastRefusal(),
+      });
+      this.mock.journal.crash(crash);
       // A crash counts as activity, so `waitForBotError` looks again.
       this.mock.activity.emit("change");
     });
@@ -1176,6 +1187,7 @@ class Discord {
     )?.find((o) => o.id === target.id);
     const allow = BigInt(existing?.allow ?? 0) & ~(perms.deny ?? 0n);
     const deny = BigInt(existing?.deny ?? 0) & ~(perms.allow ?? 0n);
+    if (who === "bot") this.mock.granted |= perms.allow ?? 0n;
     this.mock.setOverwrite(record, target, {
       allow: allow | (perms.allow ?? 0n),
       deny: deny | (perms.deny ?? 0n),
@@ -1577,6 +1589,27 @@ class Discord {
     throw new Error(
       `discordjs-test-kit: no error of the bot's matched ${quote(text)} within ${FIND_TIMEOUT_MS / 1000}s. ${others.length ? `It had: ${others.join(", ")}` : "It had none"}`,
     );
+  }
+
+  /** For `check-permissions`: what the bot got wrong in this test. */
+  private async record(folder: string, task: RunnerTask) {
+    await this.mock.waitForIdle().catch(() => {});
+    const { journal } = this.mock;
+    const unanswered = this.client ? await this.mock.unanswered() : [];
+    const names: string[] = [];
+    for (let at: RunnerTask | undefined = task; at; at = at.suite)
+      names.unshift(at.name);
+    writeRecord(folder, {
+      test: [task.file.name, ...names].join(" > "),
+      granted: String(this.mock.granted),
+      problems: [
+        ...this.crashes,
+        ...unanswered.map(({ run, reason }) => ({
+          what: `${journal.interactionCalled(run.id)} got no answer: ${reason}`,
+          refused: journal.lastRefusal(run.createdAt),
+        })),
+      ].map((problem) => ({ ...problem, what: journal.safe(problem.what) })),
+    });
   }
 
   private async close(): Promise<void> {
@@ -2339,9 +2372,17 @@ export async function createDiscord(
     throw new Error(
       `discordjs-test-kit: shards must be a whole number, 1 or more, not ${String(shards)}`,
     );
+  const check = runningCheck();
   let discord: Discord | undefined;
   // Before the first await: after it, vitest may take another concurrent test for the current one.
-  onTestFinished(() => discord?.["close"]());
+  onTestFinished(
+    async ({ task }) => {
+      if (check) await discord?.["record"](check.folder, task);
+      await discord?.["close"]();
+    },
+    // Waiting out an interaction nobody answers takes 3 seconds, and a deferred one a little more.
+    check && 60_000,
+  );
   // Vitest runs these after the ones above, and counts what `close` throws, so a test that only fails
   // there prints its log too (runTest in 4.1.2 and 5.1.0).
   onTestFailed(({ task }) => {
@@ -2350,6 +2391,7 @@ export async function createDiscord(
   const mock = await createDiscordMock({
     shards,
     privilegedIntents: privilegedIntents.reduce((all, i) => all | i, 0),
+    withheld: check?.withheld,
   });
   discord = new Discord(mock, quietTimeMs, failOnBotErrors);
   return discord;

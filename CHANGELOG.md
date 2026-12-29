@@ -22,6 +22,7 @@ And these get another refusal than before:
 ### Added
 
 - A failed test prints what happened in it: what members did, the events the bot was sent, its requests with Discord's answers, and its crashes, with names instead of ids.
+- `npx discordjs-test-kit check-permissions` runs your tests once without each permission they give the bot, and reports where it then crashes or leaves a member without an answer.
 - Bots that run several shards in one process, with `shards: "auto"`, `shardCount` or a list of `shards`. Each server and its events go to the shard Discord would pick, and direct messages go to shard 0. `createDiscord({ shards: 2 })` sets how many Discord recommends, and `discord.guild("Second", { shard: 1 })` picks a server's shard. `ShardingManager` starts other processes, so `start` refuses a bot under it and says why.
 - The bot can create an announcement channel, in a Community server.
 

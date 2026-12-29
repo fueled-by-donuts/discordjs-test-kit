@@ -126,6 +126,7 @@ One test is one journey a user takes: arrange the server, act as members, assert
 
 - **The success path**, end to end through the bot's real handlers and, where the bot owns state, its real database. Assert the database too.
 - **Every refusal the bot has**: a member missing a permission, the wrong state ("no pending challenge"), another member pressing someone's button. Each gets its own test, asserting the reply the user reads.
+- **The bot without a permission**: `npx discordjs-test-kit check-permissions` runs the suite once without each permission the tests give the bot, and lists the tests where it then crashes or leaves a member without an answer. Run it when the suite passes, fix what it lists, and add a test with `discord.deny(channel, "bot", …)`, or without the permission in `start`, for the reply the member should get. Arguments go to vitest.
 - **Discord failing**: `discord.answerWith(...)` with `respond.serverError(503)` or a rate limit on the route the flow depends on. Assert what the user sees then.
 - **Interactions the bot must answer.** Await every `runCommand`, `click` and `select`. A bot that ignores a press, an unknown button or a rate-limited command fails here with "The application did not respond", which is what the user sees.
 - **Who can see the reply**: an ephemeral reply stays private (another member acting on it is refused), and a public one is in `discord.messages(channel)`.
