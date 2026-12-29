@@ -5,6 +5,9 @@
 ### May fail tests that passed
 
 - A crash in the bot, even one it logged: an error nobody caught, or a `TypeError`, a `ReferenceError`, a `RangeError` or discord.js's "already been sent or deferred" that it passed to `console`. A refusal from Discord, a service that's down or a plain `Error` can still be logged. To expect a crash, `await discord.waitForBotError(/already been sent/)`; to turn this off, `createDiscord({ failOnBotErrors: false })`.
+- `skipTime` moves the bot's own timers and `Date`, not only its collectors. A test that skips time now also gets what the bot's loops, reminders and scheduled jobs do in that time.
+- After a skip of more than 15 minutes, the bot can't edit or follow up its reply to an earlier command or click: Invalid Webhook Token (50027), as on Discord. A menu that says "Timed out" after 15 minutes or more fails on Discord too.
+- A skip that would fire more than 100,000 timers throws, such as a week of a loop that runs every second. Skip less at a time.
 
 Discord refuses these, so the kit does too:
 
@@ -21,6 +24,7 @@ And these get another refusal than before:
 
 ### Added
 
+- `await discord.skipTime(ms)` moves the bot's whole clock, so a test can check cooldowns, reminders, loops and scheduled jobs without waiting. `Date` moves, and the bot's `setTimeout` and `setInterval` calls that come due fire in order, node-cron's and other schedulers' too. The bot changes nothing.
 - A failed test prints what happened in it: what members did, the events the bot was sent, its requests with Discord's answers, and its crashes, with names instead of ids.
 - `npx discordjs-test-kit check-permissions` runs your tests once without each permission they give the bot, and reports where it then crashes or leaves a member without an answer.
 - Bots that run several shards in one process, with `shards: "auto"`, `shardCount` or a list of `shards`. Each server and its events go to the shard Discord would pick, and direct messages go to shard 0. `createDiscord({ shards: 2 })` sets how many Discord recommends, and `discord.guild("Second", { shard: 1 })` picks a server's shard. `ShardingManager` starts other processes, so `start` refuses a bot under it and says why.
@@ -28,6 +32,7 @@ And these get another refusal than before:
 
 ### Fixed
 
+- On a busy machine, the kit could decide the bot had gone quiet while a request was still on its way. A click then landed too early, or `skipTime` returned before the bot's edit. The kit now knows about a request as soon as the bot makes it.
 - A bot can react without Read Message History.
 - Renaming a thread to an empty name is accepted and keeps the name it has. The kit refused it.
 - `fetchPinned()` without Read Message History returns nothing. The kit refused it.

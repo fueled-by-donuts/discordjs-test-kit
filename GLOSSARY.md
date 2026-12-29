@@ -48,6 +48,11 @@ doesn't model. The Mock answers 404 and records it;
 for that code path.
 _Avoid_: unhandled route (in prose), missing mock
 
+**Bot's clock**:
+The time the Bot lives in: `Date`, its timers, and the Model's dates and
+interaction expiry. It runs with the wall clock until a test skips time.
+_Avoid_: fake time, virtual time, mocked clock
+
 ### World building
 
 **World**:

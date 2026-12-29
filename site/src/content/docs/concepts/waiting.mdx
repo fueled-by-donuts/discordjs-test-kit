@@ -14,6 +14,7 @@ The bot runs on its own timeline. Every method that waits for it starts with `wa
 | wait for a message the bot sends | `await discord.waitForMessage(channel, /text/)`    |
 | wait for a DM the bot sends      | `await discord.waitForDM(member, /text/)`          |
 | check the bot sent nothing more  | `await discord.waitForIdle()`, then assert         |
+| let time pass for the bot        | `await discord.skipTime(60_000)`                   |
 | read what's there now            | `discord.messages(channel)`, `discord.dms(member)` |
 
 <Sample name="waiting" />
@@ -43,6 +44,27 @@ Lower it only when the bot does nothing between sending a message and listening 
 ## Threads, channels, roles and sound
 
 `waitForThread(channel, name)` waits for a thread the bot starts in `channel`, by name. `waitForThreadFrom(message)` waits for the thread the bot starts from `message`, whatever it names it. `waitForTextChannel(server, name)` waits for a text channel in the server, by name, such as a ticket channel the bot opens, and `waitForRole(server, name)` for a role. `waitForSound(channel)` waits for the bot to play sound in a voice or stage channel. Each gives up after 2 seconds.
+
+## Skipping time
+
+`await discord.skipTime(ms)` moves the bot's clock forward, so a cooldown, a reminder or a daily job takes no real time to test. The bot changes nothing.
+
+<Sample name="skip-time" />
+
+- `Date` moves, and stays moved until the test ends. New messages and accounts are dated by it, and a member's timeout ends.
+- The bot's timers fire in the order they were due: `setTimeout`, `setInterval`, `node:timers/promises`, and schedulers such as node-cron. Collectors end with `time` or `idle`.
+- What one timer sends to Discord lands before the next one fires. A bot that queries a database first gets up to 100ms for it.
+- After 15 minutes the bot can't edit its reply to a command or click, as on Discord. A menu that lives longer than that has to edit its message another way, such as `message.edit`.
+
+One skip fires 100,000 timers at most, then throws: about a day of a loop that runs every second. Call `skipTime` several times for more. node-cron 3 is such a loop, whatever its jobs, and a day of it takes a few seconds to skip; node-cron 4, croner, cron and node-schedule skip a week in one call. The clock belongs to the whole process, so don't skip time in `test.concurrent`.
+
+These keep real time:
+
+- timers of database and cache drivers, HTTP clients, queues such as BullMQ, and discord.js itself, so no connection times out because of a skip
+- timers set before the test file imports the kit, or by an earlier test
+- timers replaced by `vi.useFakeTimers()`, which only Vitest moves; a date set with `vi.setSystemTime` does move
+- `performance.now()`, `process.hrtime()`, `Temporal`, `AbortSignal.timeout()`, and a `Date` the bot saved in a variable of its own
+- other processes and worker threads, and the database's own clock
 
 ## Anything else
 

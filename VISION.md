@@ -76,9 +76,10 @@ They pull against each other. When they conflict, name the trade-off.
 - **Other libraries.** The mock speaks Discord's protocol, not discord.js's
   API, so any library could connect to it. Do we test that, or stay
   discord.js-only?
-- **Time.** The 3s interaction deadline and `Retry-After` use the real clock.
-  Do we support fake timers, or keep real time with short configurable
-  durations? The kit's own waits now count time the process could run
-  (ADR 0007); fake timers for the bot stay open.
+- **Time.** Settled for the bot's own clock: it runs in real time until a test
+  calls `skipTime`, which moves `Date` and the bot's timers (ADR 0008). The
+  kit's own waits count time the process could run (ADR 0007). Still open:
+  `Retry-After` and the rest of what discord.js waits on use real time, so a
+  rate limit costs a test its real length.
 - **Test-runner helpers.** Vitest matchers (`expect(channel).toHaveMessage(...)`)
   in this package, or none?
