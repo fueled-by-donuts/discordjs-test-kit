@@ -14,14 +14,21 @@ import {
 } from "./internal/permission-check.js";
 
 const USAGE = `Usage: discordjs-test-kit check-permissions [vitest arguments]
+       discordjs-test-kit instructions
 
-Runs your tests once with every permission they give the bot, then once without each of them, and
-reports the tests where the bot then crashes or leaves a member without an answer.
+check-permissions runs your tests once with every permission they give the bot, then once without
+each of them, and reports the tests where the bot then crashes or leaves a member without an answer.
 
   npx discordjs-test-kit check-permissions
   npx discordjs-test-kit check-permissions tests/moderation --project=bot
 
-Exits with 1 when it finds something, 2 when it can't check.`;
+Exits with 1 when it finds something, 2 when it can't check.
+
+instructions prints the guide to writing a bot's tests: how to set up the bot, how to do each
+action, what to test and how to read the errors.
+
+For agents: read the instructions first, they match the installed version. Neither command asks
+for input.`;
 
 /** What only a person uses: losing one changes nothing a bot does. */
 const FOR_PEOPLE =
@@ -239,11 +246,20 @@ async function checkPermissions(args: string[]): Promise<number> {
   return unchecked.length ? 2 : 0;
 }
 
+/** The skill the package ships, without the frontmatter that only a skill loader reads. */
+const instructions = () =>
+  readFileSync(
+    new URL("../skills/discordjs-test-kit/SKILL.md", import.meta.url),
+    "utf8",
+  ).replace(/^---\n[\s\S]*?\n---\n+/, "");
+
 const [command, ...given] = process.argv.slice(2);
 // Watching, each run would never end.
 const args = given.filter((arg) => !/^(-w|--watch(=.*)?)$/.test(arg));
 if (command === "check-permissions" && !args.includes("--help")) {
   process.exitCode = await checkPermissions(args);
+} else if (command === "instructions" && !args.includes("--help")) {
+  process.stdout.write(instructions());
 } else {
   const asked = command === "--help" || args.includes("--help");
   (asked ? process.stdout : process.stderr).write(`${USAGE}\n`);

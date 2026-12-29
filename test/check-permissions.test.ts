@@ -126,3 +126,13 @@ it("exits with 2 when it can't check", async () => {
   expect(help.code).toBe(0);
   expect(help.stdout).toBe(unknown.stderr);
 }, 60_000);
+
+it("prints the installed version's instructions", async () => {
+  // Act
+  const { code, stdout } = await run([cli, "instructions"], { cwd: project });
+
+  // Assert
+  expect(code).toBe(0);
+  expect(stdout).toMatch(/^# Testing a discord\.js bot/);
+  expect(stdout).toContain("## Reading errors");
+}, 60_000);
