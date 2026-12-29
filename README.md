@@ -34,6 +34,8 @@ Your bot needs one change: pass `discord.clientOptions` to its `new Client(...)`
 npm install --save-dev discordjs-test-kit
 ```
 
+It's free and open source, under the MIT license.
+
 Needs `discord.js` 14.26.4 or later, `vitest` 4.1.2+ or 5, and Node 22, 24 or 26.
 
 Vitest 5 needs Node 22.12 or later. On an older Node 22, use Vitest 4.1 with Vite 6: `npm install --save-dev vitest@4.1 vite@6`.
@@ -110,7 +112,7 @@ It prints what members did, what the bot was sent, and what the bot asked Discor
   0.163  crash    DiscordAPIError[50013]: Missing Permissions (src/ban.ts:14:22)
 ```
 
-A crash fails the test even if the bot logged it and went on. [When a test fails](site/src/content/docs/concepts/failed-tests.mdx) says what counts as one, and how a test expects it.
+A crash fails the test even if the bot logged it and went on. [When a test fails](https://discordjs-test-kit.pages.dev/concepts/failed-tests/) says what counts as one, and how a test expects it.
 
 ## Without a permission
 
@@ -118,11 +120,11 @@ A crash fails the test even if the bot logged it and went on. [When a test fails
 npx discordjs-test-kit check-permissions
 ```
 
-Runs your tests once without each permission they give the bot, and reports where it then crashes or leaves a member without an answer. See [Check permissions](site/src/content/docs/check-permissions.mdx).
+Runs your tests once without each permission they give the bot, and reports where it then crashes or leaves a member without an answer. See [Check permissions](https://discordjs-test-kit.pages.dev/check-permissions/).
 
 ## Discord API coverage
 
-The share of Discord's API the kit's tests reach at each release, counting the REST routes a bot can call and the gateway events. If your bot calls a route, or sends a field, the kit doesn't support, the test fails and names it. [What's missing](site/src/content/docs/reference/missing.md) lists the rest.
+The share of Discord's API the kit's tests reach at each release, counting the REST routes a bot can call and the gateway events. If your bot calls a route, or sends a field, the kit doesn't support, the test fails and names it. [What's missing](https://discordjs-test-kit.pages.dev/reference/missing/) lists the rest.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/coverage-dark.svg">
@@ -131,11 +133,14 @@ The share of Discord's API the kit's tests reach at each release, counting the R
 
 ## Docs
 
-- [Every action](site/src/content/docs/reference/actions.md) a test can take, with what it returns
-- [Discord rules the kit enforces](site/src/content/docs/reference/discord-rules.md), by area
-- [What's missing](site/src/content/docs/reference/missing.md) from Discord's API: areas, fields, and every route and event
-- [When a test fails](site/src/content/docs/concepts/failed-tests.mdx): crashes, and the log a failed test prints
-- [Check permissions](site/src/content/docs/check-permissions.mdx): your tests without each permission the bot has
-- [Discord failing](site/src/content/docs/recipes/discord-failing.mdx): 5xx, rate limits, lost sessions
-- [Several shards](site/src/content/docs/recipes/several-shards.mdx): test a sharded bot, with servers on the shards you pick
+The docs are at [discordjs-test-kit.pages.dev](https://discordjs-test-kit.pages.dev/), and [llms.txt](https://discordjs-test-kit.pages.dev/llms.txt) lists every page as Markdown for agents.
+
+- [Quickstart](https://discordjs-test-kit.pages.dev/quickstart/): the first test, step by step
+- [Every action](https://discordjs-test-kit.pages.dev/reference/actions/) a test can take, with what it returns
+- [Discord rules the kit enforces](https://discordjs-test-kit.pages.dev/reference/discord-rules/), by area
+- [What's missing](https://discordjs-test-kit.pages.dev/reference/missing/) from Discord's API: areas, fields, and every route and event
+- [When a test fails](https://discordjs-test-kit.pages.dev/concepts/failed-tests/): crashes, and the log a failed test prints
+- [Check permissions](https://discordjs-test-kit.pages.dev/check-permissions/): your tests without each permission the bot has
+- [Discord failing](https://discordjs-test-kit.pages.dev/recipes/discord-failing/): 5xx, rate limits, lost sessions
+- [Several shards](https://discordjs-test-kit.pages.dev/recipes/several-shards/): test a sharded bot, with servers on the shards you pick
 - [Testing guide](skills/discordjs-test-kit/SKILL.md): the skill agents read
