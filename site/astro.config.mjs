@@ -85,6 +85,10 @@ export default defineConfig({
           items: [{ autogenerate: { directory: "reference" } }],
         },
         typeDocSidebarGroup,
+        {
+          label: "Changelog",
+          link: "https://github.com/fueled-by-donuts/discordjs-test-kit/blob/main/CHANGELOG.md",
+        },
       ],
     }),
   ],
