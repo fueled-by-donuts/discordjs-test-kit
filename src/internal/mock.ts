@@ -2016,13 +2016,13 @@ export class DiscordMock {
         : buttonAt(user, message, which);
     if (button.disabled)
       throw new Error(
-        `discordjs-test-kit: button ${buttonLabel(button)} on ${shown(message)} is disabled`,
+        `discordjs-test-kit: button ${visibleLabel(button)} on ${shown(message)} is disabled`,
       );
     // docs.discord.food/resources/components#button-object: a link button (style 5) opens its
     // URL and a premium button (style 6) opens a purchase; neither sends the bot an interaction.
     if (!("custom_id" in button))
       throw new Error(
-        `discordjs-test-kit: button ${buttonLabel(button)} ${button.style === 6 ? "opens a purchase" : "opens a URL"}; the bot gets no interaction`,
+        `discordjs-test-kit: button ${visibleLabel(button)} ${button.style === 6 ? "opens a purchase" : "opens a URL"}; the bot gets no interaction`,
       );
     const channel = this.state.requireChannel(message.channel_id);
     return this.dispatchInteraction(
@@ -4408,26 +4408,45 @@ function buttonLabelled(
   if (found.length !== 1)
     throw new Error(
       found.length
-        ? `discordjs-test-kit: ${quote(label)} matches ${found.length} buttons on ${shown(message)}: ${found.map(buttonLabel).join(", ")}. To press one of them, say where it is: { row: 1, column: 2 }`
-        : `discordjs-test-kit: ${user.username} can't click ${quote(label)}: ${shown(message)} has ${buttons.length ? `buttons ${buttons.map(buttonLabel).join(", ")}` : "no buttons"}`,
+        ? `discordjs-test-kit: ${quote(label)} matches ${found.length} buttons on ${shown(message)}: ${found.map(visibleLabel).join(", ")}. To press one of them, say where it is, such as ${positionOf(message, found.at(-1)!)}`
+        : `discordjs-test-kit: ${user.username} can't click ${quote(label)}: ${shown(message)} has ${buttons.length ? `buttons ${buttons.map(visibleLabel).join(", ")}` : "no buttons"}`,
     );
   return found[0]!;
 }
 
-// A select fills a row of its own, so it counts as one: the member sees it between the buttons.
+/**
+ * The rows of buttons and menus a member sees, top to bottom. A select fills a row of its own. So does
+ * the button beside a Components V2 section, whose text takes the rest of the line.
+ */
+function rowsOn(message: APIMessage): APIMessageComponent[][] {
+  return componentsIn(message).flatMap((c): APIMessageComponent[][] => {
+    if (c.type === ComponentType.ActionRow) return [c.components];
+    if (
+      c.type === ComponentType.Section &&
+      c.accessory.type === ComponentType.Button
+    )
+      return [[c.accessory]];
+    return [];
+  });
+}
+
+function positionOf(message: APIMessage, button: APIMessageComponent) {
+  const rows = rowsOn(message);
+  const row = rows.findIndex((r) => r.includes(button));
+  return `{ row: ${row + 1}, column: ${rows[row]!.indexOf(button) + 1} }`;
+}
+
 function buttonAt(
   user: APIUser,
   message: APIMessage,
   { row, column }: Position,
 ) {
-  const rows = componentsIn(message).filter(
-    (c) => c.type === ComponentType.ActionRow,
-  );
-  const button = rows[row - 1]?.components[column - 1];
+  const rows = rowsOn(message);
+  const button = rows[row - 1]?.[column - 1];
   if (button?.type === ComponentType.Button) return button;
   const listed = rows.map(
-    ({ components }, i) =>
-      `\n  row ${i + 1}: ${components.map((c) => (c.type === ComponentType.Button ? visibleLabel(c) : "(a select menu)")).join(", ")}`,
+    (shownRow, i) =>
+      `\n  row ${i + 1}: ${shownRow.map((c) => (c.type === ComponentType.Button ? visibleLabel(c) : "(a select menu)")).join(", ")}`,
   );
   throw new Error(
     `discordjs-test-kit: ${user.username} can't click row ${row}, column ${column}: ${shown(message)} has no button there. ${rows.length ? `Counted from 1, it has:${listed.join("")}` : "It has no rows of buttons"}`,

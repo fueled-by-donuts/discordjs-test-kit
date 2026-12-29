@@ -4,7 +4,7 @@
 
 ### Added
 
-- `alice.click(board, { row: 2, column: 3 })` presses a button by where it is, counted from 1, for a game's board or any message whose buttons look the same. If there's no button there, the error lists the rows.
+- `alice.click(board, { row: 2, column: 3 })` presses a button by where it is, counted from 1, for a game's board or any message whose buttons look the same. A select menu takes a row, and so does the button beside a Components V2 section. If there's no button there, the error lists the rows.
 
 ### Fixed
 

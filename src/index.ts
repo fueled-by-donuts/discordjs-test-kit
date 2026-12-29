@@ -252,8 +252,7 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
   /**
    * Presses the button labelled `button` on `message` (or showing that emoji, when it has no label).
    * When several look the same, as on a game's board, say where it is: `{ row, column }`, counted
-   * from 1. A select menu takes a row too. The button beside a Components V2 section is in no row:
-   * press it by its label.
+   * from 1. A select menu takes a row too, and so does the button beside a Components V2 section.
    * Resolves with the message visible afterwards: the same one when the bot updates it in place.
    * @example
    * ```ts

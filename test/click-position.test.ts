@@ -122,6 +122,49 @@ it("finds rows inside a Components V2 container", async () => {
   expect(below.content).toBe("pressed 2-1");
 });
 
+/** A line of text with a Buy button beside it. */
+const forSale = (item: string): APIMessageTopLevelComponent => ({
+  type: ComponentType.Section,
+  components: [{ type: ComponentType.TextDisplay, content: item }],
+  accessory: {
+    type: ComponentType.Button,
+    style: ButtonStyle.Secondary,
+    label: "Buy",
+    custom_id: item,
+  },
+});
+
+it("counts the button beside a section as a row, in the order the message shows", async () => {
+  // Arrange
+  const { alice, board } = await startBoard(
+    [
+      forSale("sword"),
+      {
+        type: ComponentType.Section,
+        components: [{ type: ComponentType.TextDisplay, content: "Sale!" }],
+        accessory: {
+          type: ComponentType.Thumbnail,
+          media: { url: "https://example.com/sale.png" },
+        },
+      },
+      { type: ComponentType.Container, components: [forSale("shield")] },
+      tiles(3, ["Next page"]),
+    ] as APIMessageTopLevelComponent[],
+    true,
+  );
+
+  // Act
+  const shield = await alice.click(board, { row: 2, column: 1 });
+  const next = await alice.click(board, { row: 3, column: 1 });
+
+  // Assert
+  expect(shield.content).toBe("pressed shield");
+  expect(next.content).toBe("pressed 3-1");
+  await expect(alice.click(board, "Buy")).rejects.toThrow(
+    'matches 2 buttons on "sword": Buy, Buy. To press one of them, say where it is, such as { row: 2, column: 1 }',
+  );
+});
+
 it.each([
   { row: 3, column: 1 },
   { row: 2, column: 3 },
@@ -179,6 +222,6 @@ it("says how to press one of several buttons that share a label", async () => {
 
   // Assert
   await expect(press).rejects.toThrow(
-    /matches 2 buttons .*\{ row: 1, column: 2 \}/,
+    /matches 2 buttons .*: \(blank\), \(blank\)\. .*\{ row: 1, column: 2 \}/,
   );
 });
