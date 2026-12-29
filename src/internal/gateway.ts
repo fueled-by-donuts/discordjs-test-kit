@@ -334,9 +334,10 @@ export class Gateway {
         );
       members = d.limit ? all.slice(0, d.limit) : all;
     } else if (d.query !== undefined) {
-      // A case-sensitive prefix match: inferred, not checked against Discord.
+      // Whatever the case, as the test guild matched it (2026-12-29).
+      const prefix = d.query.toLowerCase();
       members = all
-        .filter((m) => m.user.username.startsWith(d.query!))
+        .filter((m) => m.user.username.toLowerCase().startsWith(prefix))
         .slice(0, Math.min(d.limit || 100, 100));
     } else {
       return this.options.recordGap("gateway op 8 without query or user_ids");

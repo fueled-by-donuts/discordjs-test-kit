@@ -8,22 +8,18 @@ import {
   type APIUser,
 } from "discord-api-types/v10";
 import { reasonOf, recordAudit } from "./audit.js";
-import { pictureFrom } from "./images.js";
+import { isAnimated, pictureFrom } from "./images.js";
 import {
   badLength,
   formError,
-  REQUIRED,
   type Problem,
-  lengthOf,
+  REQUIRED,
+  requiredText,
+  tooLong,
 } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, Permission } from "./payloads.js";
-import {
-  respond,
-  type RestHandler,
-  type RestRequest,
-  type RestResponse,
-} from "./rest.js";
+import { respond, type RestHandler, type RestResponse } from "./rest.js";
 import { snowflake } from "./snowflake.js";
 import { STANDARD_STICKERS } from "./standard-stickers.js";
 import type { GuildRecord } from "./state.js";
@@ -49,16 +45,13 @@ const NAME_LENGTH = { emoji: [2, 32], sticker: [2, 30] } as const;
 const store = (guild: GuildRecord, kind: ExpressionKind) =>
   kind === "emoji" ? guild.emojis : guild.stickers;
 
-function badName(kind: ExpressionKind, name: unknown) {
+function badName(kind: ExpressionKind, name: string) {
   const [min, max] = NAME_LENGTH[kind];
-  return (
-    typeof name !== "string" || lengthOf(name) < min || lengthOf(name) > max
-  );
+  return badLength(["name"], name, min, max).length > 0;
 }
 
 const isDataUri = (image: unknown) =>
   typeof image === "string" && image.startsWith("data:");
-const isGif = (image: unknown) => String(image).startsWith("data:image/gif");
 
 const isAvif = (image: unknown) =>
   /^.{4}ftypavi[fs]/s.test(
@@ -338,7 +331,7 @@ export function registerExpressionRoutes(
   const can = (guild: GuildRecord, flag: bigint) =>
     (computePermissions(state, guild, state.bot.id) & flag) !== 0n;
   const unknownEmoji = () => respond.error(404, 10014, "Unknown Emoji");
-  const unknownSticker = () => respond.error(404, 10060, "Unknown Sticker");
+  const unknownSticker = () => respond.error(404, 10060, "Unknown sticker");
   const guildOf = (id: string) => state.guilds.get(id);
   const unknownGuild = () => respond.error(404, 10004, "Unknown Guild");
   const shown = <T extends { user: APIUser }>(item: T, withUser: boolean) => {
@@ -424,8 +417,11 @@ export function registerExpressionRoutes(
     }),
   );
 
+  const rolesOf = (guild: GuildRecord, ids: unknown) =>
+    ((ids ?? []) as string[]).filter((id) => guild.roles.has(id));
+
   // Create Guild Emoji: CREATE_GUILD_EXPRESSIONS; `image` is image data (reference#image-data, a
-  // data URI). A GIF is animated (inferred from the image type).
+  // data URI). `roles` the guild doesn't have are left out, here and in an edit (test guild, 2026-12-29).
   rest.route(
     "POST",
     "/guilds/:guildId/emojis",
@@ -441,7 +437,7 @@ export function registerExpressionRoutes(
         image: isDataUri(body.image) ? body.image : null,
       });
       if (refused) return refused;
-      const animated = isGif(body.image);
+      const animated = isAnimated(body.image);
       if (full(guild, "emoji", animated))
         return respond.error(
           400,
@@ -450,7 +446,7 @@ export function registerExpressionRoutes(
         );
       const id = add(mock, guild, bot(), "emoji", body.name as string, {
         animated,
-        roles: (body.roles as string[] | undefined) ?? [],
+        roles: rolesOf(guild, body.roles),
         reason: reasonOf(req),
       });
       // 201 without `user`, as the contract run got from the test guild.
@@ -465,18 +461,19 @@ export function registerExpressionRoutes(
     authed((req) => {
       const guild = guildOf(req.params.guildId!);
       if (!guild) return unknownGuild();
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      // The name before the emoji: a bad one for an emoji that isn't there is 50035 (test guild, 2026-12-29).
+      const misnamed = "name" in body && formError(emojiName(body.name));
+      if (misnamed) return misnamed;
       const emoji = guild.emojis.get(req.params.emojiId!);
       if (!emoji) return unknownEmoji();
       if (!mayChange(mock, guild, state.bot.id, emoji.user.id))
         return respond.missingPermissions();
-      const body = (req.body ?? {}) as Record<string, unknown>;
       const other = Object.keys(body).find(
         (k) => k !== "name" && k !== "roles",
       );
       if (other) return rest.gap(`PATCH emoji ${other}`);
-      if ("name" in body && badName("emoji", body.name))
-        return respond.invalidFormBody();
-      if ("roles" in body) emoji.roles = (body.roles as string[] | null) ?? [];
+      if ("roles" in body) emoji.roles = rolesOf(guild, body.roles);
       if ("name" in body && body.name !== emoji.name)
         rename(
           mock,
@@ -512,21 +509,21 @@ export function registerExpressionRoutes(
   // 1-200 characters, and a PNG, APNG, GIF or Lottie JSON `file`. An APNG can't be told from a PNG
   // by its type, so it's stored as PNG (inferred). Lottie needs the VERIFIED or PARTNERED
   // feature, which the World doesn't give, and a file over 500 KiB "will fail with a 400 bad
-  // request" with no JSON code: both are a Gap. Bad fields answering 50035 is inferred.
+  // request" with no JSON code: both are a Gap. No file, or a text one, is 50046 (test guild, 2026-12-29).
   const STICKER_FORMATS: Record<string, StickerFormatType> = {
     "image/png": StickerFormatType.PNG,
     "image/gif": StickerFormatType.GIF,
   };
-  const stickerFieldsBad = (body: Record<string, unknown>, creating: boolean) =>
-    ((creating || "name" in body) && badName("sticker", body.name)) ||
-    ("description" in body &&
-      body.description !== null &&
-      (typeof body.description !== "string" ||
-        lengthOf(body.description) > 100)) ||
-    ((creating || "tags" in body) &&
-      (typeof body.tags !== "string" ||
-        lengthOf(body.tags) < 1 ||
-        lengthOf(body.tags) > 200));
+  const stickerError = (body: Record<string, unknown>, creating: boolean) =>
+    formError([
+      ...(["name", "tags"] as const).flatMap((field) => {
+        if (!creating && !(field in body)) return [];
+        const [min, max] = field === "name" ? NAME_LENGTH.sticker : [1, 200];
+        return requiredText([field], body[field], min, max);
+      }),
+      ...tooLong(["description"], body.description, 100),
+    ]);
+  const invalidAsset = () => respond.error(400, 50046, "Invalid Asset");
   rest.route(
     "POST",
     "/guilds/:guildId/stickers",
@@ -537,12 +534,13 @@ export function registerExpressionRoutes(
         return respond.missingPermissions();
       const body = (req.body ?? {}) as Record<string, unknown>;
       const file = req.files[0];
-      if (!file || stickerFieldsBad(body, true))
-        return respond.invalidFormBody();
+      const malformed = stickerError(body, true);
+      if (malformed) return malformed;
+      if (!file) return invalidAsset();
       if (file.contentType === "application/json")
         return rest.gap("a Lottie sticker");
       const formatType = STICKER_FORMATS[file.contentType];
-      if (formatType === undefined) return respond.invalidFormBody();
+      if (formatType === undefined) return invalidAsset();
       if (file.data.byteLength > 500 * 1024)
         return rest.gap("a sticker over 500 KiB");
       if (full(guild, "sticker", false))
@@ -579,7 +577,8 @@ export function registerExpressionRoutes(
         (k) => !["name", "description", "tags"].includes(k),
       );
       if (other) return rest.gap(`PATCH sticker ${other}`);
-      if (stickerFieldsBad(body, false)) return respond.invalidFormBody();
+      const malformed = stickerError(body, false);
+      if (malformed) return malformed;
       if ("description" in body)
         sticker.description = (body.description as string | null) || null;
       if ("tags" in body) sticker.tags = body.tags as string;
@@ -616,12 +615,7 @@ export function registerExpressionRoutes(
 
   // Application emojis (docs.discord.food/resources/emoji#list-application-emojis and the routes
   // after it): up to 2,000, names 2-32 characters and unique, never role-locked, `user` always
-  // included (the bot, inferred). The 2,000 limit has no documented error, so it's a Gap, as is
-  // another application's id (the World has one app).
-  const ofApp = (req: RestRequest) =>
-    req.params.appId === state.applicationId
-      ? undefined
-      : rest.gap("another application's emojis");
+  // included (the bot, inferred). The 2,000 limit has no documented error, so it's a Gap.
   // Named by the test guild on 2026-12-29.
   const nameTaken = (name: unknown, exceptId?: string) =>
     formError(
@@ -636,18 +630,14 @@ export function registerExpressionRoutes(
   rest.route(
     "GET",
     "/applications/:appId/emojis",
-    authed(
-      (req) =>
-        ofApp(req) ??
-        respond.json({ items: [...state.applicationEmojis.values()] }),
+    authed(() =>
+      respond.json({ items: [...state.applicationEmojis.values()] }),
     ),
   );
   rest.route(
     "GET",
     "/applications/:appId/emojis/:emojiId",
     authed((req) => {
-      const refused = ofApp(req);
-      if (refused) return refused;
       const emoji = state.applicationEmojis.get(req.params.emojiId!);
       return emoji ? respond.json(emoji) : unknownEmoji();
     }),
@@ -656,8 +646,6 @@ export function registerExpressionRoutes(
     "POST",
     "/applications/:appId/emojis",
     authed((req) => {
-      const refused = ofApp(req);
-      if (refused) return refused;
       const body = (req.body ?? {}) as Record<string, unknown>;
       const invalid = refusedEmoji(body) ?? nameTaken(body.name);
       if (invalid) return invalid;
@@ -670,7 +658,7 @@ export function registerExpressionRoutes(
         user: state.bot,
         require_colons: true,
         managed: false,
-        animated: isGif(body.image),
+        animated: isAnimated(body.image),
         available: true,
       };
       state.applicationEmojis.set(emoji.id!, emoji);
@@ -683,17 +671,16 @@ export function registerExpressionRoutes(
     "PATCH",
     "/applications/:appId/emojis/:emojiId",
     authed((req) => {
-      const refused = ofApp(req);
-      if (refused) return refused;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const misnamed = "name" in body && formError(emojiName(body.name));
+      if (misnamed) return misnamed;
       const emoji = state.applicationEmojis.get(req.params.emojiId!);
       if (!emoji) return unknownEmoji();
-      const body = (req.body ?? {}) as Record<string, unknown>;
       const other = Object.keys(body).find((k) => k !== "name");
       if (other) return rest.gap(`PATCH application emoji ${other}`);
       if ("name" in body) {
-        const invalid =
-          formError(emojiName(body.name)) ?? nameTaken(body.name, emoji.id!);
-        if (invalid) return invalid;
+        const taken = nameTaken(body.name, emoji.id!);
+        if (taken) return taken;
         emoji.name = body.name as string;
       }
       // Without `user`, like the upload (contract run 45912869868).
@@ -705,8 +692,6 @@ export function registerExpressionRoutes(
     "DELETE",
     "/applications/:appId/emojis/:emojiId",
     authed((req) => {
-      const refused = ofApp(req);
-      if (refused) return refused;
       return state.applicationEmojis.delete(req.params.emojiId!)
         ? respond.noContent()
         : unknownEmoji();

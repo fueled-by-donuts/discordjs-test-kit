@@ -250,9 +250,8 @@ it("deletes a channel overwrite, and the bot hears the channel update", async ()
   await channel.permissionOverwrites.delete(member);
 
   expect(await cleared).toBe(channel.id);
-  expect(
-    (await refusal(channel.permissionOverwrites.delete(member))).code,
-  ).toBe(10009);
+  // Again, with nothing left to delete: Discord takes it.
+  await channel.permissionOverwrites.delete(member);
 });
 
 it("lists every role, including one made since the bot connected", async () => {

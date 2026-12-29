@@ -19,6 +19,12 @@ export const REQUIRED = {
   message: "This field is required",
 };
 
+/** What Discord says of a value a list has already. */
+const ALREADY_THERE = {
+  code: "SET_TYPE_ALREADY_CONTAINS_VALUE",
+  message: "The set already contains this value",
+};
+
 /**
  * How long Discord finds a text, without the spaces around it: an emoji counts for one, not for the
  * two or more JavaScript gives it (test guild, 2026-12-29).
@@ -52,6 +58,46 @@ export function badLength(
           message: `Must be between ${min} and ${max} in length.`,
         },
       ];
+}
+
+/** Ids in a list Discord keeps as a set. */
+export const idListProblems = (
+  path: Problem["path"],
+  ids: unknown[],
+): Problem[] =>
+  ids.flatMap((id, i) => [
+    ...idProblems([...path, i], id),
+    ...(ids.indexOf(id) < i ? [{ path: [...path, i], ...ALREADY_THERE }] : []),
+  ]);
+
+/** The name a webhook posts under, and so the one it has. */
+export function usernameProblems(
+  path: Problem["path"],
+  value: unknown,
+): Problem[] {
+  const name = String(value).trim().toLowerCase();
+  const banned = ["clyde", "discord"].find((word) => name.includes(word));
+  return [
+    ...badLength(path, value, 1, 80),
+    ...(["", "everyone"].includes(name)
+      ? [
+          {
+            path,
+            code: "USERNAME_INVALID",
+            message: `Username cannot be "${name}"`,
+          },
+        ]
+      : []),
+    ...(banned
+      ? [
+          {
+            path,
+            code: "USERNAME_INVALID_CONTAINS",
+            message: `Username cannot contain "${banned}"`,
+          },
+        ]
+      : []),
+  ];
 }
 
 export type Fields = Record<string, unknown>;
@@ -136,6 +182,39 @@ export function outOfRange(
       ]
     : [];
 }
+
+/** A page's `limit`, when it isn't between `min` and `max`. */
+export const limitProblems = (
+  query: URLSearchParams,
+  max: number,
+  min = 1,
+): Problem[] => outOfRange(["limit"], query.get("limit"), min, max);
+
+/** A date Discord can't read. */
+export const dateProblems = (path: Problem["path"], value: unknown) =>
+  value == null ||
+  (/^\d{4}-\d{2}-\d{2}/.test(String(value)) &&
+    !Number.isNaN(Date.parse(String(value))))
+    ? []
+    : [
+        {
+          path,
+          code: "DATE_TIME_TYPE_PARSE",
+          message: `Could not parse ${value}. Should be ISO8601.`,
+        },
+      ];
+
+/** A word where Discord wants true or false. What it makes of other kinds of values is unchecked: they pass. */
+export const booleanProblems = (path: Problem["path"], value: unknown) =>
+  typeof value !== "string" || /^(true|false)$/i.test(value)
+    ? []
+    : [
+        {
+          path,
+          code: "BOOLEAN_TYPE_CONVERT",
+          message: "Must be either true or false.",
+        },
+      ];
 
 /**
  * An id that isn't a snowflake, such as `undefined` or a name. The test guild answered this for a
@@ -237,10 +316,25 @@ export function threadDurationError(
   value: unknown,
   field = "auto_archive_duration",
 ): RestResponse | undefined {
-  if (value == null || [60, 1440, 4320, 10_080].includes(Number(value)))
-    return undefined;
-  return formError([notInEnum(field, value)]);
+  return formError(durationProblems([field], value));
 }
+
+const durationProblems = (path: Problem["path"], value: unknown) =>
+  value == null || [60, 1440, 4320, 10_080].includes(Number(value))
+    ? []
+    : [notInEnum(path, value)];
+
+/** A channel overwrite's fields. */
+export const overwriteProblems = (
+  path: Problem["path"],
+  { type, allow, deny }: { type?: unknown; allow?: unknown; deny?: unknown },
+): Problem[] => [
+  ...(type == null || [0, 1].includes(Number(type))
+    ? []
+    : [notInEnum([...path, "type"], type)]),
+  ...outOfRange([...path, "allow"], allow, 0, Infinity),
+  ...outOfRange([...path, "deny"], deny, 0, Infinity),
+];
 
 export const notInEnum = (
   field: string | Problem["path"],
@@ -252,7 +346,8 @@ export const notInEnum = (
 });
 
 // resources/channel#modify-channel-json-params-guild-channel: name 1-100 characters, topic 0-1024
-// (4096 in a forum), rate_limit_per_user 0-21600. Field codes as the test guild answered (2026-12-29).
+// (4096 in a forum, and on any channel when it's created: test guild, 2026-12-29), rate_limit_per_user
+// 0-21600. Field codes as the test guild answered (2026-12-29).
 export function channelEditError(
   body: {
     name?: unknown;
@@ -264,9 +359,19 @@ export function channelEditError(
     rtc_region?: unknown;
     video_quality_mode?: unknown;
     type?: unknown;
+    nsfw?: unknown;
+    permission_overwrites?: unknown;
+    default_auto_archive_duration?: unknown;
+    default_thread_rate_limit_per_user?: unknown;
   },
-  /** Where the channel is in the request, when it holds several. */
-  at: number[] = [],
+  {
+    created = false,
+    at = [],
+  }: {
+    created?: boolean;
+    /** Where the channel is in the request, when it holds several. */
+    at?: number[];
+  } = {},
 ): RestResponse | undefined {
   const problems: Problem[] = [];
   const { name, topic, rate_limit_per_user: slowmode } = body;
@@ -279,13 +384,43 @@ export function channelEditError(
         message: 'Channel name cannot be ""',
       });
   }
-  const longest = body.type === ChannelType.GuildForum ? 4096 : 1024;
+  const longest = created || body.type === ChannelType.GuildForum ? 4096 : 1024;
   if (typeof topic === "string" && topic.length > longest)
     problems.push({
       path: ["topic"],
       message: `Must be ${longest} or fewer in length.`,
     });
-  problems.push(...outOfRange(["rate_limit_per_user"], slowmode, 0, 21600));
+  // A category or a voice channel takes no topic.
+  else if (
+    topic &&
+    !created &&
+    (body.type === ChannelType.GuildCategory ||
+      body.type === ChannelType.GuildVoice)
+  )
+    problems.push({
+      path: ["topic"],
+      code: "CHANNEL_TOPIC_INVALID",
+      message: "Field contains at least one word that is not allowed.",
+    });
+  problems.push(
+    ...outOfRange(["rate_limit_per_user"], slowmode, 0, 21600),
+    ...outOfRange(
+      ["default_thread_rate_limit_per_user"],
+      body.default_thread_rate_limit_per_user,
+      0,
+      21600,
+    ),
+    ...durationProblems(
+      ["default_auto_archive_duration"],
+      body.default_auto_archive_duration,
+    ),
+    ...booleanProblems(["nsfw"], body.nsfw),
+  );
+  if (Array.isArray(body.permission_overwrites))
+    for (const [i, overwrite] of body.permission_overwrites.entries())
+      problems.push(
+        ...overwriteProblems(["permission_overwrites", i], overwrite ?? {}),
+      );
   // Create Guild Channel and Modify Channel: "the user limit of the voice or stage channel, max of 99
   // for voice channels and 10,000 for stage channels", "the bitrate (in bits); min 8000", up to 96000
   // in a server without boosts and 64000 in a stage. Discord takes no position below 0.
@@ -325,3 +460,22 @@ export function formError(problems: Problem[]): RestResponse | undefined {
     body: { message: "Invalid Form Body", code: 50035, errors },
   };
 }
+
+/** A value that isn't one of the `choices` a field takes here. */
+export const notOneOf = (
+  path: Problem["path"],
+  choices: readonly unknown[],
+): Problem => ({
+  path,
+  code: "BASE_TYPE_CHOICES",
+  message: `Value must be one of (${choices.join(", ")}${choices.length === 1 ? "," : ""}).`,
+});
+
+/** A text that has to be there, from `min` to `max` characters. */
+export const requiredText = (
+  path: Problem["path"],
+  value: unknown,
+  min: number,
+  max: number,
+): Problem[] =>
+  value == null ? [{ path, ...REQUIRED }] : badLength(path, value, min, max);

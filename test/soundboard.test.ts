@@ -36,7 +36,7 @@ async function botWithSounds(botPermissions: bigint) {
 }
 
 // The first bytes of an Ogg file; the kit doesn't decode audio.
-const SOUND = { file: Buffer.from("OggS"), contentType: "audio/ogg" };
+const SOUND = { file: Buffer.from("OggS\0OpusHead"), contentType: "audio/ogg" };
 
 it("lets the bot upload a sound with Create Expressions, and hears it", async () => {
   // Arrange
@@ -212,7 +212,7 @@ it("refuses to play a sound without Use Soundboard", async () => {
   await expect(played).rejects.toMatchObject({ code: 50013 });
 });
 
-it("records a sound played from outside the channel as unmodelled, since Discord's answer isn't documented", async () => {
+it("refuses a sound played from outside the channel", async () => {
   // Arrange
   const guild = await botWithSounds(
     Permission.CreateGuildExpressions |
@@ -233,11 +233,7 @@ it("records a sound played from outside the channel as unmodelled, since Discord
   const played = channel.sendSoundboardSound(sound);
 
   // Assert
-  await expect(played).rejects.toMatchObject({ code: 0 });
-  expect(mock.rest.unhandled).toEqual([
-    "a soundboard sound from a bot not in the channel",
-  ]);
-  mock.rest.unhandled.length = 0;
+  await expect(played).rejects.toMatchObject({ code: 50168, status: 403 });
 });
 
 it("lists Discord's default sounds", async () => {

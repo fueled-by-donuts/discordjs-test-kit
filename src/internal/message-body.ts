@@ -18,7 +18,14 @@ import {
   type MessageFile,
 } from "./attachments.js";
 import { componentTexts } from "./component-rules.js";
-import { formError, tooLong, type Problem, lengthOf } from "./limits.js";
+import {
+  formError,
+  idListProblems,
+  tooLong,
+  type Problem,
+  lengthOf,
+  usernameProblems,
+} from "./limits.js";
 import {
   messageProblems,
   nullProblems,
@@ -128,12 +135,13 @@ const isSet = (value: unknown) =>
 
 /**
  * `raw` with what Discord ignores taken out, and its embeds' text trimmed. `refused` is the Gap when it
- * asks for something not modelled, or the error for a null in a list.
+ * asks for something not modelled, unless it's `denied` anyway, or the error for a null in a list.
  */
 function read(
   { rest }: DiscordMock,
   raw: unknown,
   { reads, ignores }: Reading,
+  denied?: RestResponse,
 ): { body: Body; refused?: RestResponse } {
   const body = Object.fromEntries(
     Object.entries(raw ?? {}).filter(
@@ -144,7 +152,8 @@ function read(
     ([field, value]) =>
       isSet(value) && ![...EVERYWHERE, ...reads].includes(field as Field),
   );
-  if (other) return { body, refused: rest.gap(`a message's ${other[0]}`) };
+  if (other)
+    return { body, refused: denied ?? rest.gap(`a message's ${other[0]}`) };
   const refused =
     formError(nullProblems(body)) ?? formError(typeProblems(body));
   if (refused) return { body, refused };
@@ -152,7 +161,7 @@ function read(
     (body.flags ?? 0) & MessageFlags.IsVoiceMessage ||
     body.attachments?.some((a) => a.waveform || a.duration_secs)
   )
-    return { body, refused: rest.gap("a voice message") };
+    return { body, refused: denied ?? rest.gap("a voice message") };
   // An empty object is an empty list to Discord.
   for (const field of ["embeds", "components"] as const)
     if (body[field] && !Array.isArray(body[field])) body[field] = [];
@@ -160,6 +169,8 @@ function read(
   if (body.components) body.components = componentTexts(body.components);
   // Discord reads a number as its text.
   if (body.content != null) body.content = String(body.content);
+  // An empty nonce is no nonce (test guild, 2026-12-29).
+  if (body.nonce === "") delete body.nonce;
   return { body };
 }
 
@@ -196,6 +207,8 @@ interface Posting {
   senderId: string;
   body: unknown;
   files: Upload[];
+  /** Why the caller refuses the message. Only a bad field comes before it. */
+  denied?: RestResponse;
 }
 
 type Posted =
@@ -212,10 +225,10 @@ type Posted =
 /** Checks a new message as Discord does. Nothing is sent before `post`. */
 export function newMessage(
   mock: DiscordMock,
-  { route, channel, senderId, files: uploads, ...request }: Posting,
+  { route, channel, senderId, files: uploads, denied, ...request }: Posting,
 ): Posted {
   const { state } = mock;
-  const { body, refused } = read(mock, request.body, NEW[route]);
+  const { body, refused } = read(mock, request.body, NEW[route], denied);
   if (refused) return { answer: refused };
   const unembedded =
     (route === "channel" || route === "forum") &&
@@ -232,18 +245,9 @@ export function newMessage(
       MessageFlags.IsComponentsV2 |
       (route === "interaction" ? MessageFlags.Ephemeral : 0));
   const v2 = (flags & MessageFlags.IsComponentsV2) !== 0;
-  if (uploads.some(tooLarge)) return { answer: requestTooLarge() };
+  if (uploads.some(tooLarge)) return { answer: denied ?? requestTooLarge() };
   const { files, problems } = filesOf(uploads, body.attachments ?? []);
 
-  // Attach Files isn't checked on a webhook. On an interaction, the docs name no permission.
-  if (route === "channel" || route === "forum") {
-    const denied = mock.checkBotPerms(
-      channel,
-      (files.length ? Permission.AttachFiles : 0n) |
-        (body.poll ? Permission.SendPolls : 0n),
-    );
-    if (denied) return { answer: denied };
-  }
   const stickerIds = [...new Set<string>(body.sticker_ids ?? [])];
   const wrong = messageProblems(body, v2);
   const invalid =
@@ -251,9 +255,7 @@ export function newMessage(
       ...wrong,
       ...mentionProblems(body.allowed_mentions),
       ...nonceProblems(body.nonce),
-      ...(stickerIds.length > 3
-        ? [{ path: ["sticker_ids"], message: "Must be 3 or fewer in length." }]
-        : []),
+      ...tooLong(["sticker_ids"], body.sticker_ids ?? [], 3),
       ...authorProblems(body),
       ...problems,
       ...(wrong.length ? [] : mediaProblems(components, files)),
@@ -262,6 +264,16 @@ export function newMessage(
         : []),
     ]) ?? contentError(body);
   if (invalid) return { answer: invalid };
+  if (denied) return { answer: denied };
+  // Attach Files isn't checked on a webhook. On an interaction, the docs name no permission.
+  if (route === "channel" || route === "forum") {
+    const missing = mock.checkBotPerms(
+      channel,
+      (files.length ? Permission.AttachFiles : 0n) |
+        (body.poll ? Permission.SendPolls : 0n),
+    );
+    if (missing) return { answer: missing };
+  }
 
   const { answer, repliedTo, type, forward } = referenceOf(
     mock,
@@ -375,7 +387,7 @@ export function messageEdit(
   mock: DiscordMock,
   { route, message, senderId, files: uploads, ...request }: Editing,
 ): Edited {
-  const { state, rest } = mock;
+  const { state } = mock;
   const { body, refused } = read(mock, request.body, EDIT[route]);
   if (refused) return { answer: refused };
   if (message.message_snapshots)
@@ -394,6 +406,10 @@ export function messageEdit(
         "Cannot edit stickers within a message",
       ),
     };
+  // resources/poll: "Polls can only be added when editing a deferred interaction response". In any other
+  // edit the test guild left a `poll` out, on a message with one and on a message without (2026-12-29).
+  const loading = ((message.flags ?? 0) & MessageFlags.Loading) !== 0;
+  if (!loading) delete body.poll;
   const channel = state.requireChannel(message.channel_id);
   // Without Embed Links the edit goes through and its embeds don't, as in a new message.
   if (route === "channel" && isSet(body.embeds) && !mayEmbed(mock, channel))
@@ -422,20 +438,6 @@ export function messageEdit(
     const denied = mock.checkBotPerms(channel, Permission.ManageMessages);
     if (denied) return { answer: denied };
   }
-  // resources/poll: "After creation, the poll message cannot be edited", and the code table has
-  // 520003 "Cannot edit a poll message". That's the poll: the contract run edited a poll message's
-  // components and content with 200 each, and the poll stayed. An edit that sends a new `poll` is
-  // still a Gap, as is adding one to a message that isn't a deferred reply still loading ("Polls can
-  // only be added when editing a deferred interaction response").
-  const loading = ((message.flags ?? 0) & MessageFlags.Loading) !== 0;
-  if (body.poll && !loading)
-    return {
-      answer: rest.gap(
-        message.poll
-          ? "changing a message's poll"
-          : "adding a poll to a message in an edit",
-      ),
-    };
 
   // SUPPRESS_EMBEDS "can be both set and unset, while the IS_COMPONENTS_V2 flag can only be set".
   // Every other flag stays as it was. The first edit of a deferred reply is what ends its loading.
@@ -475,14 +477,20 @@ export function messageEdit(
     stickers: message.sticker_items ?? [],
     poll: body.poll ?? message.poll,
   };
-  const wrong = messageProblems(body, v2);
+  // An edit that sends flags without IS_COMPONENTS_V2 has its components read as the older kind's.
+  const wrong = messageProblems(
+    body,
+    body.flags == null ? v2 : (body.flags & IsComponentsV2) !== 0,
+  );
   const invalid =
     formError([
       ...wrong,
       ...mentionProblems(body.allowed_mentions),
       ...problems,
       ...(wrong.length ? [] : mediaProblems(body.components ?? [], now.files)),
-      ...(body.flags != null && before & ~body.flags & IsComponentsV2
+      ...(!wrong.length &&
+      body.flags != null &&
+      before & ~body.flags & IsComponentsV2
         ? [
             {
               path: ["flags"],
@@ -498,7 +506,7 @@ export function messageEdit(
     ]) ?? contentError(body);
   if (invalid) return { answer: invalid };
   if ((rewrites || loading) && isEmpty(now, v2))
-    return { answer: emptyMessage(v2) };
+    return { answer: emptyMessage(false) };
 
   return {
     apply: () => {
@@ -712,6 +720,7 @@ function mentionProblems(
     ).flatMap((type) => {
       const ids = allowed?.[type] ?? [];
       return [
+        ...idListProblems(["allowed_mentions", type], ids),
         ...(ids.length > 100
           ? [
               {
@@ -757,34 +766,13 @@ function nonceProblems(nonce: unknown): Problem[] {
 
 /** The name and picture a webhook's message gives its author. An empty picture is no picture. */
 function authorProblems({ username, avatar_url: avatar }: Body): Problem[] {
-  const name = (code: string, message: string) => ({
-    path: ["username"],
-    code,
-    message,
-  });
-  const banned = ["clyde", "discord"].find((word) =>
-    username?.toLowerCase().includes(word),
-  );
   const picture = (code: string, message: string) => ({
     path: ["avatar_url"],
     code,
     message,
   });
   return [
-    ...(username != null && (lengthOf(username) < 1 || lengthOf(username) > 80)
-      ? [name("BASE_TYPE_BAD_LENGTH", "Must be between 1 and 80 in length.")]
-      : []),
-    ...(username === ""
-      ? [name("USERNAME_INVALID", 'Username cannot be ""')]
-      : []),
-    ...(banned
-      ? [
-          name(
-            "USERNAME_INVALID_CONTAINS",
-            `Username cannot contain "${banned}"`,
-          ),
-        ]
-      : []),
+    ...(username == null ? [] : usernameProblems(["username"], username)),
     ...(avatar && !/^https?:\/\//.test(avatar)
       ? [
           picture(
@@ -813,7 +801,7 @@ const isEmpty = (
   v2: boolean,
 ) => !components.length && (v2 || !Object.values(rest).some(isSet));
 
-/** 50006, which a Components V2 message gets inside a form error, as a pair and not an object. */
+/** 50006, which a new Components V2 message gets inside a form error, as a pair and not an object. */
 function emptyMessage(v2: boolean): RestResponse {
   const text = "Cannot send an empty message";
   if (!v2) return respond.error(400, 50006, text);

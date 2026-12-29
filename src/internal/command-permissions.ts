@@ -80,7 +80,7 @@ export function registerCommandPermissionRoutes(
   );
 
   // A command without overrides: 10066 "Unknown application command permissions" from the code
-  // table (pairing inferred, not checked).
+  // table (test guild, 2026-12-29).
   rest.route(
     "GET",
     `${base}/:commandId/permissions`,

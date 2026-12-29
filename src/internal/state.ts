@@ -272,6 +272,11 @@ export class DiscordState extends EventEmitter<{
   /** Who marked each scheduled event Interested, by event id. */
   readonly eventSubscribers = new Map<string, Set<string>>();
 
+  deleteScheduledEvent(id: string) {
+    this.scheduledEvents.delete(id);
+    this.eventSubscribers.delete(id);
+  }
+
   readonly applicationId: string;
   /** The app's description, which a bot can rewrite with PATCH /applications/@me. */
   applicationDescription = "";
@@ -1087,7 +1092,7 @@ export class DiscordState extends EventEmitter<{
       ...("options" in body && body.options
         ? { options: optionsKept(body.options) }
         : {}),
-      // The route decides the server, whatever a copied command's body says (inferred, not checked).
+      // The route decides the server, whatever a copied command's body says (test guild, 2026-12-29).
       guild_id: scope === "global" ? undefined : scope,
     } as APIApplicationCommand;
   }
@@ -1179,8 +1184,8 @@ function commandKey(body: { name?: string; type?: number }) {
 
 /**
  * components/reference, anatomy of a component: `id` "must be unique within the message and is
- * generated sequentially if left empty", skipping ids already used, and 0 counts as empty. Numbering
- * depth first from 1, accessories after children, is inferred, not checked.
+ * generated sequentially if left empty", skipping ids already used, and 0 counts as empty. The test
+ * guild numbered them depth first from 1, accessories after children (2026-12-29).
  */
 function withIds<T>(components: T[]): T[] {
   type Node = { id?: number; components?: Node[]; accessory?: Node };

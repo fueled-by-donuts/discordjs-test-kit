@@ -341,14 +341,17 @@ it("reports a message field the kit doesn't model, naming it", async () => {
       files: [{ attachment: Buffer.from("ogg"), name: "voice.ogg" }],
       flags: MessageFlags.IsVoiceMessage as never,
     }),
-    forum.threads.create({ name: "Vote", message: { poll } as never }),
+    forum.threads.create({
+      name: "Vote",
+      message: { content: "Pizza?", poll } as never,
+    }),
   ]);
 
   // Assert
   expect(answers.map((a) => a.status)).toEqual(Array(3).fill("rejected"));
   expect(mock.rest.unhandled.toSorted()).toEqual([
-    "a message's poll",
     "a message's shared_client_theme",
+    "a poll in a forum post",
     "a voice message",
   ]);
   mock.rest.unhandled.length = 0;

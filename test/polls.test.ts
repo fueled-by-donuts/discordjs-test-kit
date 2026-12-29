@@ -79,6 +79,7 @@ it("sends the bot's poll, counts members' votes, and ends it with a result messa
   expect(result.embeds[0]!.fields).toContainEqual({
     name: "victor_answer_text",
     value: "Sushi",
+    inline: false,
   });
   const voters = await ended.poll!.answers.get(2)!.voters.fetch();
   expect([...voters.keys()].sort()).toEqual([alice.id, bob.id].sort());

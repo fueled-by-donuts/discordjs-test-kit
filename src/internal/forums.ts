@@ -5,13 +5,7 @@ import {
   type APIGuildForumTag,
 } from "discord-api-types/v10";
 import { emojiNamed } from "./emojis.js";
-import {
-  formError,
-  notInEnum,
-  threadDurationError,
-  type Problem,
-  lengthOf,
-} from "./limits.js";
+import { formError, notInEnum, type Problem, lengthOf } from "./limits.js";
 import { respond, type RestResponse } from "./rest.js";
 import { snowflake } from "./snowflake.js";
 import type { DiscordState } from "./state.js";
@@ -73,7 +67,15 @@ export function forumFields(
   const problems: (Problem | undefined)[] = [];
   const tags = body.available_tags as TagInput[] | null | undefined;
   if (tags != null && !Array.isArray(tags))
-    return { refused: respond.invalidFormBody() };
+    return {
+      refused: formError([
+        {
+          path: ["available_tags"],
+          code: "LIST_TYPE_CONVERT",
+          message: "Only iterables may be used in a ListType",
+        },
+      ]),
+    };
   if (tags && tags.length > 20)
     problems.push({
       path: ["available_tags"],
@@ -95,10 +97,12 @@ export function forumFields(
     problems.push(emojiProblem(state, guildId, tag ?? {}, [...path, "emoji"]));
   }
   const reaction = body.default_reaction_emoji as EmojiInput | null | undefined;
-  // That it's refused as a tag's is inferred, not checked.
   if (reaction)
     problems.push(
-      emojiProblem(state, guildId, reaction, ["default_reaction_emoji"]),
+      emojiProblem(state, guildId, reaction, [
+        "default_reaction_emoji",
+        "emoji",
+      ]),
     );
   for (const [field, values] of [
     ["default_sort_order", [0, 1]],
@@ -107,24 +111,9 @@ export function forumFields(
     if (body[field] != null && !values.includes(body[field] as never))
       problems.push(notInEnum(field, body[field]));
   const slowmode = body.default_thread_rate_limit_per_user;
-  if (
-    slowmode != null &&
-    !(Number(slowmode) >= 0 && Number(slowmode) <= 21_600)
-  )
-    problems.push({
-      path: ["default_thread_rate_limit_per_user"],
-      code: Number(slowmode) < 0 ? "NUMBER_TYPE_MIN" : "NUMBER_TYPE_MAX",
-      message:
-        Number(slowmode) < 0
-          ? "int value should be greater than or equal to 0."
-          : "int value should be less than or equal to 21600.",
-    });
-  const refused =
-    formError(problems.filter((problem) => problem !== undefined)) ??
-    threadDurationError(
-      body.default_auto_archive_duration,
-      "default_auto_archive_duration",
-    );
+  const refused = formError(
+    problems.filter((problem) => problem !== undefined),
+  );
   if (refused) return { refused };
   if (tags && new Set(tags.map(({ name }) => name)).size < tags.length)
     return {

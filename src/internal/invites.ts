@@ -1,9 +1,12 @@
 import {
+  ChannelType,
   GatewayDispatchEvents,
   GatewayIntentBits,
+  InviteTargetType,
   type APIChannel,
   type APIUser,
 } from "discord-api-types/v10";
+import { formError, outOfRange } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, featuresOf, Permission } from "./payloads.js";
 import { respond, type RestHandler } from "./rest.js";
@@ -165,9 +168,10 @@ export function registerInviteRoutes(
 
   // Create Channel Invite: CREATE_INSTANT_INVITE, guild channels only (a DM is a Gap). max_uses is
   // 0-100. The official docs cap max_age at 604800 and docs.discord.food at 5184000: the contract
-  // run got 50035 for 604801 ("Int value should be less than or equal to 604800"). Without `unique`, "try to reuse a similar invite": the mock reuses the bot's invite
-  // to the channel with the same max_age, max_uses and temporary (what counts as similar is
-  // inferred, not checked). Answers 200 with the metadata (docs.discord.food; status inferred).
+  // run got 50035 for 604801 ("Int value should be less than or equal to 604800"). Without `unique`,
+  // "try to reuse a similar invite": the bot's newest one to the channel with the same max_age, max_uses
+  // and temporary. A category or a thread is 10003, and a channel the bot can't view takes an invite
+  // (all from the test guild, 2026-12-29).
   rest.route(
     "POST",
     "/channels/:channelId/invites",
@@ -176,12 +180,19 @@ export function registerInviteRoutes(
       if (!channel) return respond.unknownChannel();
       if (!("guild_id" in channel) || !channel.guild_id)
         return rest.gap("an invite to a DM channel");
-      const denied = mock.checkBotPerms(
-        channel,
-        Permission.CreateInstantInvite,
-        { unconnected: true },
-      );
-      if (denied) return denied;
+      if (
+        channel.type === ChannelType.GuildCategory ||
+        "thread_metadata" in channel
+      )
+        return respond.unknownChannel();
+      const guild = state.requireGuild(channel.guild_id);
+      if (
+        !(
+          computePermissions(state, guild, bot, channel) &
+          Permission.CreateInstantInvite
+        )
+      )
+        return respond.missingPermissions();
       const body = (req.body ?? {}) as Record<string, unknown>;
       // discord.js sends the target fields as null when unset.
       const other = Object.keys(body).find(
@@ -189,22 +200,37 @@ export function registerInviteRoutes(
           body[key] != null &&
           !["max_age", "max_uses", "temporary", "unique"].includes(key),
       );
+      // Nobody streams or opens an activity here.
+      const target =
+        body.target_type === InviteTargetType.Stream
+          ? {
+              path: ["target_user_id"],
+              code: "GUILD_INVITE_INVALID_STREAMER",
+              message:
+                "The specified user is currently not streaming in this channel",
+            }
+          : body.target_type === InviteTargetType.EmbeddedApplication
+            ? {
+                path: ["target_application_id"],
+                code: "GUILD_INVITE_INVALID_APPLICATION",
+                message: "The specified application is not embedded",
+              }
+            : undefined;
+      if (target) return formError([target]);
       if (other) return rest.gap(`an invite with ${other}`);
+      const outside = formError([
+        ...outOfRange(["max_age"], body.max_age, 0, 604_800),
+        ...outOfRange(["max_uses"], body.max_uses, 0, 100),
+      ]);
+      if (outside) return outside;
       const opts = {
         max_age: (body.max_age as number | undefined) ?? 86400,
         max_uses: (body.max_uses as number | undefined) ?? 0,
         temporary: (body.temporary as boolean | undefined) ?? false,
       };
-      if (
-        opts.max_age < 0 ||
-        opts.max_age > 604800 ||
-        opts.max_uses < 0 ||
-        opts.max_uses > 100
-      )
-        return respond.invalidFormBody();
       const similar = body.unique
         ? undefined
-        : invitesIn("channelId", channel.id).find(
+        : invitesIn("channelId", channel.id).findLast(
             (i) =>
               i.inviterId === bot &&
               i.max_age === opts.max_age &&

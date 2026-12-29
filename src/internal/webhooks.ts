@@ -9,7 +9,13 @@ import {
 } from "discord-api-types/v10";
 import { copiesOf } from "./attachments.js";
 import { pictureFrom } from "./images.js";
-import { threadNameError, lengthOf } from "./limits.js";
+import {
+  formError,
+  idProblems,
+  REQUIRED,
+  threadNameError,
+  usernameProblems,
+} from "./limits.js";
 import { messageEdit, newMessage } from "./message-body.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, Permission } from "./payloads.js";
@@ -24,16 +30,20 @@ import { openPost, unarchive } from "./threads.js";
 // (GUILD_WEBHOOKS). `/webhooks/:id/:token` is also where interaction followups go: these Routes
 // pass a request for the application's own id on to them.
 
-const invalidName = () =>
-  // Which errors entry Discord gives is unchecked; the code is Invalid Form Body.
-  respond.invalidFormBody();
-
-/** "Does not contain the substrings clyde or discord (case-insensitive)", 1 to 80 characters. */
+/**
+ * "Does not contain the substrings clyde or discord (case-insensitive)", 1 to 80 characters, and not
+ * "everyone". The test guild said so before looking at permissions (2026-12-29).
+ */
 const nameError = (name: unknown) =>
-  typeof name !== "string" ||
-  lengthOf(name) < 1 ||
-  lengthOf(name) > 80 ||
-  /clyde|discord/i.test(name);
+  formError(
+    name == null
+      ? [{ path: ["name"], ...REQUIRED }]
+      : usernameProblems(["name"], name),
+  );
+
+/** Where a webhook can post: a category or a thread is an unknown channel (test guild, 2026-12-29). */
+const takesWebhooks = (channel: APIChannel) =>
+  channel.type !== ChannelType.GuildCategory && !("thread_metadata" in channel);
 
 export function registerWebhookRoutes(
   mock: DiscordMock,
@@ -91,8 +101,10 @@ export function registerWebhookRoutes(
   /** The webhook a `/webhooks/:webhookId[/:token]` Route names, or the refusal. */
   const named = (req: RestRequest) => {
     const webhook = state.webhooks.get(req.params.webhookId!);
-    if (!webhook || (req.params.token && req.params.token !== webhook.token))
-      return { refused: respond.unknownWebhook() };
+    if (!webhook) return { refused: respond.unknownWebhook() };
+    // 401 from the test guild, for a read, a message and a delete (2026-12-29).
+    if (req.params.token && req.params.token !== webhook.token)
+      return { refused: respond.invalidWebhookToken() };
     return { webhook };
   };
   const isApp = (req: RestRequest) =>
@@ -106,10 +118,11 @@ export function registerWebhookRoutes(
       if (!channel) return respond.unknownChannel();
       if (!("guild_id" in channel) || !channel.guild_id)
         return rest.gap("a webhook in a DM channel");
-      const denied = canManage(channel);
-      if (denied) return denied;
+      if (!takesWebhooks(channel)) return respond.unknownChannel();
       const body = (req.body ?? {}) as Record<string, unknown>;
-      if (nameError(body.name)) return invalidName();
+      const hidden = mock.checkBotPerms(channel, 0n);
+      const denied = hidden ?? nameError(body.name) ?? canManage(channel);
+      if (denied) return denied;
       const webhook: WebhookRecord = {
         id: snowflake(),
         guildId: channel.guild_id,
@@ -132,8 +145,8 @@ export function registerWebhookRoutes(
     authed((req) => {
       const channel = state.channels.get(req.params.channelId!);
       if (!channel) return respond.unknownChannel();
-      const denied = canManage(channel);
-      if (denied) return denied;
+      // 50013 even in a channel the bot can't view (test guild, 2026-12-29).
+      if (canManage(channel)) return respond.missingPermissions();
       return respond.json(
         [...state.webhooks.values()]
           .filter((w) => w.channelId === channel.id)
@@ -182,25 +195,26 @@ export function registerWebhookRoutes(
 
   // Modify Webhook: `name`, and `channel_id` without a token ("this call ... does not accept a
   // channel_id parameter" with one; docs.discord.food/resources/webhook#modify-webhook-with-token).
-  // `avatar` is image data or null. Moving needs MANAGE_WEBHOOKS in the new channel too, and a channel in the
-  // same guild; both are inferred, not checked. WEBHOOKS_UPDATE goes out for each channel.
+  // `avatar` is image data or null. Moving needs MANAGE_WEBHOOKS in the new channel too (inferred, not checked),
+  // and a channel of the same guild that takes webhooks. With a token, `channel_id` changes nothing
+  // (test guild, 2026-12-29). WEBHOOKS_UPDATE goes out for each channel.
   const modify = (req: RestRequest) => {
     const { refused, webhook } = named(req);
     if (refused) return refused;
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const fields = req.params.token
-      ? ["name", "avatar"]
-      : ["name", "avatar", "channel_id"];
+    const fields = ["name", "avatar", "channel_id"];
     const other = Object.keys(body).find((key) => !fields.includes(key));
     if (other) return rest.gap(`PATCH webhook ${other}`);
-    if ("name" in body && nameError(body.name)) return invalidName();
+    const badName = "name" in body ? nameError(body.name) : undefined;
+    if (badName) return badName;
     let target: APIChannel | undefined;
-    if ("channel_id" in body) {
+    if ("channel_id" in body && !req.params.token) {
       target = state.channels.get(body.channel_id as string);
       if (
         !target ||
         !("guild_id" in target) ||
-        target.guild_id !== webhook.guildId
+        target.guild_id !== webhook.guildId ||
+        !takesWebhooks(target)
       )
         return respond.unknownChannel();
       const denied = canManage(target);
@@ -297,6 +311,10 @@ export function registerWebhookRoutes(
     const { thread_name: name, applied_tags: tags = [], ...says } = body;
     const isForum = parent.type === ChannelType.GuildForum;
     const inThread = req.query.has("thread_id");
+    const malformed = inThread
+      ? formError(idProblems(["thread_id"], req.query.get("thread_id")))
+      : undefined;
+    if (malformed) return malformed;
     if (isForum && inThread && name)
       return respond.error(
         400,
@@ -358,7 +376,7 @@ export function registerWebhookRoutes(
   });
 
   // Get, Edit and Delete Webhook Message (docs.discord.food/resources/webhook): a message this
-  // webhook sent, else 10008 Unknown Message (pairing inferred). One in a thread needs its `thread_id`, and an
+  // webhook sent, else 10008 Unknown Message (test guild, 2026-12-29). One in a thread needs its `thread_id`, and an
   // archived thread's can still be edited (test guild, 2026-12-27).
   const sentBy = (req: RestRequest) => {
     const { refused, webhook } = named(req);
@@ -419,7 +437,8 @@ export function registerWebhookRoutes(
   // in the target; returns the followed channel object { channel_id, webhook_id } and fires
   // WEBHOOKS_UPDATE for the target. The webhook takes the source channel's name, and following a
   // channel that isn't an announcement channel answers 50024 (RESTJSONErrorCodes
-  // CannotExecuteActionOnThisChannelType); both are inferred, not checked.
+  // CannotExecuteActionOnThisChannelType); both are inferred, not checked. The permission comes before
+  // the channel's type (test guild, 2026-12-29).
   rest.route(
     "POST",
     "/channels/:channelId/followers",
@@ -431,16 +450,12 @@ export function registerWebhookRoutes(
         ? state.channels.get(body.webhook_channel_id)
         : undefined;
       if (!target) return respond.unknownChannel();
-      if (source.type !== ChannelType.GuildAnnouncement)
-        return respond.error(
-          400,
-          50024,
-          "Cannot execute action on this channel type",
-        );
       if (!("guild_id" in target) || !target.guild_id)
         return rest.gap("following into a DM channel");
       const denied = canManage(target);
       if (denied) return denied;
+      if (source.type !== ChannelType.GuildAnnouncement)
+        return respond.wrongChannelType();
       const webhook: WebhookRecord = {
         id: snowflake(),
         guildId: target.guild_id,
@@ -460,10 +475,10 @@ export function registerWebhookRoutes(
   // fires MESSAGE_UPDATE, and each following channel gets a copy flagged IS_CROSSPOST (1 << 1)
   // with a message_reference to the original (resources/message#message-flags,
   // #message-reference-object). A second crosspost is 40033 (RESTJSONErrorCodes
-  // ThisMessageWasAlreadyCrossposted); a channel that isn't an announcement channel is 50024 as
-  // above. The copy's author being the follower webhook named after the source is inferred, and so
+  // ThisMessageWasAlreadyCrossposted); a channel that isn't an announcement channel is 50001
+  // (test guild, 2026-12-29). The copy's author being the follower webhook named after the source is inferred, and so
   // are its files, stickers and components being the original's. Without SEND_MESSAGES or
-  // READ_MESSAGE_HISTORY it's 50001, before the channel's type counts (test guild, 2026-12-29).
+  // READ_MESSAGE_HISTORY it's 50001 too.
   rest.route(
     "POST",
     "/channels/:channelId/messages/:messageId/crosspost",
@@ -478,15 +493,10 @@ export function registerWebhookRoutes(
         mock.checkBotPerms(
           channel,
           Permission.SendMessages | Permission.ReadMessageHistory,
-        )
+        ) ||
+        channel.type !== ChannelType.GuildAnnouncement
       )
         return respond.missingAccess();
-      if (channel.type !== ChannelType.GuildAnnouncement)
-        return respond.error(
-          400,
-          50024,
-          "Cannot execute action on this channel type",
-        );
       const denied =
         message.author.id !== bot &&
         mock.checkBotPerms(channel, Permission.ManageMessages);

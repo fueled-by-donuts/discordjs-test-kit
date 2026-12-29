@@ -2,14 +2,60 @@
 
 ## Unreleased
 
+About 950 requests were sent to a real Discord server to compare its answers with the kit's: values at and past each limit, ids nothing has, and requests with two problems at once. The kit now answers as Discord did.
+
+### May fail tests that passed
+
+Discord refuses these, so the kit does too:
+
+- Scheduled events: one that starts in the past or more than five years ahead, that ends before it starts, a location over 100 characters or a description over 1,000, and any edit of an event that's completed or canceled (180000).
+- An invite to a category or a thread (10003).
+- A direct message channel with the bot itself (50007), or with nobody (50033, it was 10013).
+- An overwrite for a role or a member that doesn't exist (10009).
+- Moving two channels to another category in one request (40009), a category into a category, and giving a category or a voice channel a topic by editing it.
+- Editing or deleting a notice such as "renamed the thread" or "pinned a message", or editing a poll's result (50021).
+- A slowmode over 21,600 seconds on a new thread or post.
+- A webhook in a category, or named "everyone".
+- A sound that isn't one, such as `Buffer.from("fake")` (50110).
+- A role with two colors on a server without that feature (670006), and giving someone @everyone.
+- A `limit` outside its range in a list, such as `messages.fetch({ limit: 101 })`, a search for members without a text, and a voter list for an answer the poll can't have.
+- The same id twice in `allowedMentions`, or an id that isn't one.
+- AutoMod: an empty keyword, an alert to a channel that can't take it, and an exempt role or channel that doesn't exist.
+- The server's widget while it's off (50004).
+
+And these get another refusal than before:
+
+- A bad field is reported (50035) before a missing permission (50013), so a message that's too long is told as such even where the bot can't send.
+- An id nobody has is Unknown User (10013). It was Unknown Member (10007), which is still what someone outside the server gets.
+- Starting a thread without the permission to: 50001, it was 50013.
+- A webhook with a wrong token: 50027, it was 10015.
+- Publishing a message outside an announcement channel: 50001, it was 50024.
+- Pinning a message that doesn't exist is still 10008, with the status 400.
+- Muting or moving someone who isn't in voice: 40032, even when the bot lacks the permission.
+- Unbanning someone nobody knows: 10013, it was 10026.
+- The problems in a refused request are each named, as in `name[BASE_TYPE_BAD_LENGTH]: Must be between 2 and 32 in length.` Many said only "Invalid Form Body".
+
+These no longer do anything:
+
+- An empty name for a scheduled event, which keeps the name it has, and a cover that isn't a picture, which leaves the event without one.
+- A tag the forum doesn't have, a reply in a post's first message, and a new `poll` in an edit, which are left out.
+- A GIF of a single frame makes an emoji that isn't `animated`.
+- Deleting a voice channel deletes its scheduled events, without telling the bot.
+
 ### Added
 
 - `alice.click(board, { row: 2, column: 3 })` presses a button by where it is, counted from 1, for a game's board or any message whose buttons look the same. A select menu takes a row, and so does the button beside a Components V2 section. If there's no button there, the error lists the rows.
+- Scheduled events: a GIF as cover, removing the cover, and moving an event between a voice channel and a place.
+- Thread members with their server member, `thread.members.fetch({ withMember: true })`.
 
 ### Fixed
 
 - A command registered to one server says so: `interaction.commandGuildId` is that server's id. It was always null.
 - A bot that defers and then waits out a rate limit of 2 seconds or more no longer fails with "went quiet for 2s". The kit waits for the limit to end first.
+- Discord takes these, and the kit refused them: joining, leaving or adding someone to an archived thread, an AutoMod message of up to 300 characters, a channel's topic of up to 4,096 characters when it's created, replying to a poll's result, an invite to a channel the bot can't view, and deleting an overwrite that isn't there.
+- Searching the server's members through the gateway ignores case.
+- After an invite with `unique`, the next one with the same settings gives that invite again, not the oldest.
+- Several bad requests, such as an unreadable permission or date, crashed the kit instead of being refused.
 
 ## 0.11.0
 

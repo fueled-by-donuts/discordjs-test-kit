@@ -9,7 +9,7 @@ import {
   type APIUser,
 } from "discord-api-types/v10";
 import { reasonOf, recordAudit } from "./audit.js";
-import { lengthOf } from "./limits.js";
+import { formError, lengthOf } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, Permission } from "./payloads.js";
 import { respond, type RestHandler } from "./rest.js";
@@ -153,7 +153,7 @@ export function registerStageRoutes(
   // Create Stage Instance: a moderator of the stage channel, topic 1-120 characters,
   // privacy_level GUILD_ONLY (the only level the docs' privacy table has). Linking a scheduled
   // event and send_start_notification are a Gap, as is a channel that's already live (its error
-  // isn't documented). A non-stage channel or bad topic answering 50035 is inferred.
+  // isn't documented). A non-stage channel is 50035 (test guild, 2026-12-29); that a bad topic is too is inferred.
   rest.route(
     "POST",
     "/stage-instances",
@@ -165,8 +165,16 @@ export function registerStageRoutes(
         return rest.gap("a stage start notification");
       const channel = state.channels.get(body.channel_id as string);
       if (!channel) return respond.unknownChannel();
+      // Named by the test guild for a voice channel (2026-12-29).
+      if (channel.type !== ChannelType.GuildStageVoice)
+        return formError([
+          {
+            path: ["channel_id"],
+            code: "STAGE_INSTANCE_INVALID_CHANNEL_TYPE",
+            message: "You cannot start a Stage from a non-Stage channel.",
+          },
+        ]);
       if (
-        channel.type !== ChannelType.GuildStageVoice ||
         !topicOk(body.topic) ||
         (body.privacy_level ?? StageInstancePrivacyLevel.GuildOnly) !==
           StageInstancePrivacyLevel.GuildOnly

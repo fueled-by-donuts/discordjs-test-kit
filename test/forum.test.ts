@@ -116,9 +116,8 @@ it("marks a member's post solved, as AnswerOverflow does, which needs Manage Thr
   await post.setAppliedTags([bug!.id, solved!.id]);
 
   expect(post.appliedTags).toEqual([bug!.id, solved!.id]);
-  await expect(post.setAppliedTags(["1"])).rejects.toMatchObject({
-    code: 50035,
-  });
+  await post.setAppliedTags(["1", bug!.id, bug!.id]);
+  expect(post.appliedTags).toEqual([bug!.id]);
 });
 
 it("keeps a tag only moderators give from the bot's own post, without Manage Threads", async () => {
@@ -146,7 +145,14 @@ it("refuses a post without a tag where the forum requires one, and an empty one"
     cached.threads.create({ name: "x", message: { content: "y" } }),
   ).rejects.toMatchObject({ code: 40067 });
   await expect(
-    cached.threads.create({ name: "x", message: {} }),
+    cached.threads.create({ name: "x", message: {}, appliedTags: ["1"] }),
+  ).rejects.toMatchObject({ code: 40067 });
+  await expect(
+    cached.threads.create({
+      name: "x",
+      message: {},
+      appliedTags: [cached.availableTags[0]!.id],
+    }),
   ).rejects.toMatchObject({ code: 50006 });
 });
 

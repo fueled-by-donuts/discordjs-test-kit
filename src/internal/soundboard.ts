@@ -6,7 +6,7 @@ import {
   RESTJSONErrorCodes,
 } from "discord-api-types/v10";
 import { reasonOf, recordAudit } from "./audit.js";
-import { lengthOf } from "./limits.js";
+import { formError, type Problem, REQUIRED, requiredText } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, Permission } from "./payloads.js";
 import { respond, type RestHandler } from "./rest.js";
@@ -28,12 +28,41 @@ const MAX_BYTES = 512 * 1024;
 
 type SoundFields = Record<string, unknown>;
 
-const badName = (name: unknown) =>
-  typeof name !== "string" || lengthOf(name) < 2 || lengthOf(name) > 32;
-const badVolume = (volume: unknown) =>
-  volume !== null &&
-  volume !== undefined &&
-  (typeof volume !== "number" || volume < 0 || volume > 1);
+/**
+ * What an Ogg file with Vorbis or Opus in it, or an MP3, begins with. The test guild refused data that
+ * can't be decoded, "OggS" alone included, whatever audio type it claimed (2026-12-29).
+ */
+// oxlint-disable-next-line no-control-regex -- a Vorbis header starts with a 1
+const DECODABLE = /^(?:OggS.*(?:OpusHead|\x01vorbis)|ID3|\xff[\xe0-\xff])/s;
+
+/** Field codes as the test guild gave them (2026-12-29); below 0, and what isn't a number, are inferred. */
+function fieldProblems(body: SoundFields, creating: boolean): Problem[] {
+  const { name, volume, sound } = body;
+  const problems: Problem[] = [];
+  if (creating || "name" in body)
+    problems.push(...requiredText(["name"], name, 2, 32));
+  if (creating && sound == null)
+    problems.push({ path: ["sound"], ...REQUIRED });
+  else if (creating && !/^data:[^,]*;base64,/.test(String(sound)))
+    problems.push({
+      path: ["sound"],
+      code: "BINARY_TYPE_INVALID_DATA_URI",
+      message: "Only data uri strings can be used.",
+    });
+  if (volume != null && typeof volume !== "number")
+    problems.push({
+      path: ["volume"],
+      code: "NUMBER_TYPE_COERCE",
+      message: `Value "${volume}" is not float.`,
+    });
+  else if (volume != null && (volume < 0 || volume > 1))
+    problems.push({
+      path: ["volume"],
+      code: volume < 0 ? "NUMBER_TYPE_MIN" : "NUMBER_TYPE_MAX",
+      message: `float value should be ${volume < 0 ? "greater than or equal to 0" : "less than or equal to 1"}.`,
+    });
+  return problems;
+}
 
 export function registerSoundboardRoutes(
   mock: DiscordMock,
@@ -52,16 +81,18 @@ export function registerSoundboardRoutes(
       can(guild, Permission.CreateGuildExpressions));
   const unknownGuild = () => respond.error(404, 10004, "Unknown Guild");
   const unknownSound = () =>
-    respond.error(404, RESTJSONErrorCodes.UnknownSound, "Unknown Sound");
+    respond.error(404, RESTJSONErrorCodes.UnknownSound, "Unknown sound");
   const shown = (guild: GuildRecord, id: string) => {
     const { user, ...sound } = guild.soundboardSounds.get(id)!;
     return either(guild) ? { ...sound, user } : sound;
   };
-  // An emoji the guild doesn't have: what Discord answers is unchecked, so it's a Gap.
-  const unknownEmojiGap = (guild: GuildRecord, body: SoundFields) =>
-    typeof body.emoji_id === "string" && !guild.emojis.has(body.emoji_id)
-      ? rest.gap("a soundboard sound with an emoji the guild doesn't have")
-      : undefined;
+  const invalid = (guild: GuildRecord, body: SoundFields, creating = false) =>
+    formError(fieldProblems(body, creating)) ??
+    (typeof body.emoji_id === "string" && !guild.emojis.has(body.emoji_id)
+      ? formError([
+          { path: ["emoji"], code: "UNKNOWN_EMOJI", message: "Unknown emoji" },
+        ])
+      : undefined);
   // Create and Update carry the sound object; `user` is included where a sound is created or
   // updated, `user_id` only in gateway events.
   const dispatch = (
@@ -104,9 +135,8 @@ export function registerSoundboardRoutes(
   );
 
   // `sound` is CDN data: discord.js's resolveBase64 sends a data URI with the file's audio type.
-  // Over 512 KiB "will fail with a 400 bad request" with no JSON code documented: a Gap. So is a
-  // sound that isn't an audio data URI (error unchecked). Bad fields answering 50035 is inferred,
-  // not checked against Discord.
+  // Over 512 KiB "will fail with a 400 bad request" with no JSON code documented: a Gap. A picture is
+  // 50123, and what can't be decoded 50110 (test guild, 2026-12-29).
   rest.route(
     "POST",
     "/guilds/:guildId/soundboard-sounds",
@@ -116,15 +146,16 @@ export function registerSoundboardRoutes(
       if (!can(guild, Permission.CreateGuildExpressions))
         return respond.missingPermissions();
       const body = (req.body ?? {}) as SoundFields;
-      const sound = typeof body.sound === "string" ? body.sound : "";
-      const match = /^data:audio\/[\w.+-]+;base64,(.*)$/.exec(sound);
-      if (!match) return rest.gap("a soundboard sound that isn't audio data");
-      if (Buffer.from(match[1]!, "base64").length > MAX_BYTES)
+      const refused = invalid(guild, body, true);
+      if (refused) return refused;
+      const sound = String(body.sound);
+      if (!sound.startsWith("data:audio/"))
+        return respond.error(400, 50123, "The provided file type is invalid.");
+      const audio = Buffer.from(sound.split(",")[1]!, "base64");
+      if (audio.length > MAX_BYTES)
         return rest.gap("a soundboard sound over 512 KiB");
-      if (badName(body.name) || badVolume(body.volume))
-        return respond.invalidFormBody();
-      const emojiGap = unknownEmojiGap(guild, body);
-      if (emojiGap) return emojiGap;
+      if (!DECODABLE.test(audio.toString("latin1")))
+        return respond.error(400, 50110, "The provided file is invalid.");
       if (guild.soundboardSounds.size >= SOUND_LIMIT)
         return respond.error(
           400,
@@ -168,10 +199,8 @@ export function registerSoundboardRoutes(
       const body = (req.body ?? {}) as SoundFields;
       const other = Object.keys(body).find((k) => !EDITABLE.includes(k));
       if (other) return rest.gap(`PATCH soundboard sound ${other}`);
-      if (("name" in body && badName(body.name)) || badVolume(body.volume))
-        return respond.invalidFormBody();
-      const emojiGap = unknownEmojiGap(guild, body);
-      if (emojiGap) return emojiGap;
+      const refused = invalid(guild, body);
+      if (refused) return refused;
       const before = sound.name;
       if ("name" in body) sound.name = body.name as string;
       // A null volume is documented as "default 1".
@@ -229,8 +258,8 @@ export function registerSoundboardRoutes(
   // USE_SOUNDBOARD permissions", and the bot "connected to the voice channel, having a voice state
   // without deaf, self_deaf, mute, or suppress enabled". 204 (docs.discord.food), and "Fires a
   // Voice Channel Effect Send Gateway event", under GUILD_VOICE_STATES (events/gateway). 50013
-  // without a permission is inferred; the answer when the bot isn't connected or is muted isn't
-  // documented, so that's a Gap. Discord's default sounds aren't modelled, so a sound the guild
+  // without a permission is inferred. A bot that isn't connected gets 50168 (test guild, 2026-12-29);
+  // the answer to a muted one isn't documented, so that's a Gap. Discord's default sounds aren't modelled, so a sound the guild
   // doesn't have is a Gap rather than 10097, and so is a sound from another guild. The bot hearing
   // its own effect, and the effect's emoji coming from the sound, are inferred, not checked.
   rest.route(
@@ -252,7 +281,11 @@ export function registerSoundboardRoutes(
       const guild = state.requireGuild(channel.guild_id!);
       const voice = state.voiceStates.get(guild.id)?.get(state.bot.id);
       if (voice?.channel_id !== channel.id)
-        return rest.gap("a soundboard sound from a bot not in the channel");
+        return respond.error(
+          403,
+          50168,
+          "User must be in voice channel to send voice channel effect",
+        );
       if (voice.deaf || voice.self_deaf || voice.mute || voice.suppress)
         return rest.gap("a soundboard sound from a muted or deafened bot");
       const body = (req.body ?? {}) as {

@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import {
   AuditLogEvent,
   ChannelType,
@@ -12,7 +11,17 @@ import {
   type APIUser,
 } from "discord-api-types/v10";
 import { reasonOf, recordAudit } from "./audit.js";
-import { lengthOf } from "./limits.js";
+import { pictureFrom } from "./images.js";
+import {
+  dateProblems,
+  formError,
+  lengthOf,
+  limitProblems,
+  notInEnum,
+  REQUIRED,
+  tooLong,
+  type Problem,
+} from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, Permission } from "./payloads.js";
 import { respond, type RestHandler } from "./rest.js";
@@ -36,6 +45,15 @@ export interface EventInput {
   place: EventPlace;
   description?: string;
 }
+
+const isoDate = (value: unknown) =>
+  value == null ? null : new Date(String(value)).toISOString();
+
+/** Where an external event is. A voice event's is an empty object once it's edited (test guild, 2026-12-29). */
+const placeOf = (metadata: unknown) =>
+  ({
+    ...(metadata as { location?: string } | null),
+  }) as APIGuildScheduledEvent["entity_metadata"];
 
 const unknownEvent = () =>
   respond.error(404, 10070, "Unknown Guild Scheduled Event");
@@ -151,8 +169,8 @@ export function createScheduledEvent(
 
 /**
  * Stores a new event, announces it and audits it. "Creating an event will automatically add you
- * as a subscriber"; whether that subscription is announced too is undocumented, so it isn't
- * (inferred).
+ * as a subscriber", though not a bot: the test guild counted 0 (2026-12-29). Whether that subscription is
+ * announced too is undocumented, so it isn't (inferred).
  */
 function addEvent(
   mock: DiscordMock,
@@ -162,7 +180,10 @@ function addEvent(
   reason?: string,
 ) {
   mock.state.scheduledEvents.set(event.id, event);
-  mock.state.eventSubscribers.set(event.id, new Set([creatorId]));
+  mock.state.eventSubscribers.set(
+    event.id,
+    new Set(creatorId === mock.state.bot.id ? [] : [creatorId]),
+  );
   announce(mock, GatewayDispatchEvents.GuildScheduledEventCreate, event);
   recordAudit(mock, guild, {
     action_type: AuditLogEvent.GuildScheduledEventCreate,
@@ -234,8 +255,7 @@ function removeEvent(
   event: APIGuildScheduledEvent,
   reason?: string,
 ) {
-  mock.state.scheduledEvents.delete(event.id);
-  mock.state.eventSubscribers.delete(event.id);
+  mock.state.deleteScheduledEvent(event.id);
   announce(mock, GatewayDispatchEvents.GuildScheduledEventDelete, event);
   recordAudit(mock, guild, {
     action_type: AuditLogEvent.GuildScheduledEventDelete,
@@ -289,9 +309,9 @@ export function registerScheduledEventRoutes(
   authed: (handler: RestHandler) => RestHandler,
 ) {
   const { rest, state } = mock;
-  // Get Permissions: VIEW_CHANNEL in a VOICE event's channel, none for EXTERNAL. The docs don't say
-  // whether List leaves out the events the bot can't get or refuses (inferred: left out).
-  const visible = (guild: GuildRecord, event: APIGuildScheduledEvent) =>
+  // Get Permissions: VIEW_CHANNEL in a VOICE event's channel, none for EXTERNAL. List
+  // leaves out the events the bot can't get (test guild, 2026-12-29).
+  const visible = (guild: GuildRecord, event: { channel_id: string | null }) =>
     !event.channel_id ||
     (computePermissions(
       state,
@@ -343,26 +363,223 @@ export function registerScheduledEventRoutes(
     const event = state.scheduledEvents.get(eventId);
     return event && event.guild_id === guild.id ? event : undefined;
   };
-  const isTime = (value: unknown) =>
-    typeof value === "string" && !Number.isNaN(Date.parse(value));
-  // The cover is image data (docs.discord.food/reference#cdn-data); the event keeps its hash. The
-  // CDN serves covers as PNG, JPEG or WebP, so another type answering 50035 is inferred; a GIF,
-  // which CDN data allows but the cover endpoint doesn't list, is a Gap. The hash is random: only
-  // its presence is observable. `image/jpg` is what discord.js's resolveBase64 sends for a file.
-  const coverProblem = (image: unknown) => {
-    if (/^data:image\/(png|jpe?g|webp);base64,/.test(String(image)))
+  const FINISHED = [
+    GuildScheduledEventStatus.Completed,
+    GuildScheduledEventStatus.Canceled,
+  ];
+  /** Why the bot can't act on `event`: 50001 for a channel it can't view, else 50013. */
+  const denied = (
+    guild: GuildRecord,
+    event: { channel_id: string | null; creator_id?: string | null },
+  ) => {
+    if (!eventPermissionProblem(mock, guild, state.bot.id, event))
       return undefined;
-    if (/^data:image\/gif;base64,/.test(String(image)))
-      return rest.gap("a GIF scheduled event cover");
-    return respond.invalidFormBody();
+    return visible(guild, event)
+      ? respond.missingPermissions()
+      : respond.missingAccess();
   };
-  const coverHash = () => randomBytes(16).toString("hex");
+  const problem = (field: string, code: string, message: string) => ({
+    path: [field],
+    code: `GUILD_SCHEDULED_EVENT_${code}`,
+    message,
+  });
 
-  // Create Guild Scheduled Event. Required: name, privacy_level (GUILD_ONLY is the only level),
-  // scheduled_start_time, entity_type; a VOICE event needs a voice channel_id, an EXTERNAL one
-  // entity_metadata.location and scheduled_end_time. `image` sets the cover. Stage events and
-  // recurrence_rule are a Gap, as is the 100 SCHEDULED/ACTIVE limit, whose error isn't documented. Bad input
-  // answering 50035, and 50013 for missing permissions, are inferred.
+  /**
+   * What Discord refuses in `body`, for a new event or for `event`. Field codes and messages are the test
+   * guild's (2026-12-29); that a missing privacy_level, start time and location are "required" is inferred.
+   */
+  function eventError(
+    guild: GuildRecord,
+    body: Record<string, unknown>,
+    event?: APIGuildScheduledEvent,
+  ) {
+    const type = body.entity_type ?? event?.entity_type;
+    if (body.entity_type != null || !event) {
+      if (type == null)
+        return formError([
+          {
+            path: [],
+            code: "TAG_FIELD_MISSING",
+            message:
+              'Field "entity_type" is required to determine the model type.',
+          },
+        ]);
+      if (![1, 2, 3].includes(type as number))
+        return formError([
+          {
+            path: [],
+            code: "UNION_TYPE_CHOICES",
+            message: 'Value of field "entity_type" must be one of (1, 2, 3).',
+          },
+        ]);
+    }
+    const external = type === GuildScheduledEventEntityType.External;
+    const { name, privacy_level: privacy } = body;
+    const status = body.status == null ? body.status : Number(body.status);
+    const { scheduled_start_time: start, scheduled_end_time: end } = body;
+    const metadata = body.entity_metadata as { location?: unknown } | null;
+    const has = (field: string) => !event || field in body;
+    const required = (field: string) =>
+      has(field) && body[field] == null ? [{ path: [field], ...REQUIRED }] : [];
+    const malformed = formError([
+      ...required("name"),
+      ...tooLong(["name"], name, 100),
+      ...tooLong(["description"], body.description, 1000),
+      ...required("privacy_level"),
+      ...required("scheduled_start_time"),
+      ...dateProblems(["scheduled_start_time"], start),
+      ...dateProblems(["scheduled_end_time"], end),
+      ...(status == null || GuildScheduledEventStatus[status]
+        ? []
+        : [notInEnum("status", body.status)]),
+      ...(external
+        ? [
+            // That a voice event needs one to move to a place is inferred.
+            ...(event?.entity_type === type || body.entity_metadata != null
+              ? required("entity_metadata")
+              : [{ path: ["entity_metadata"], ...REQUIRED }]),
+            ...(metadata && metadata.location == null
+              ? [{ path: ["entity_metadata", "location"], ...REQUIRED }]
+              : tooLong(
+                  ["entity_metadata", "location"],
+                  metadata?.location,
+                  100,
+                )),
+          ]
+        : []),
+    ]);
+    if (malformed) return malformed;
+
+    const problems: Problem[] = [];
+    if (
+      privacy != null &&
+      privacy !== GuildScheduledEventPrivacyLevel.GuildOnly
+    )
+      problems.push(
+        problem(
+          "privacy_level",
+          "INVALID_PRIVACY_LEVEL",
+          "Invalid privacy level for event.",
+        ),
+      );
+    const channelId = has("channel_id") ? body.channel_id : event!.channel_id;
+    const channel = state.channels.get(String(channelId));
+    const fits = external
+      ? channelId == null
+      : channel?.type ===
+          (type === GuildScheduledEventEntityType.Voice
+            ? ChannelType.GuildVoice
+            : ChannelType.GuildStageVoice) &&
+        "guild_id" in channel &&
+        channel.guild_id === guild.id;
+    if (!fits)
+      problems.push(
+        problem(
+          // An edit that changes the type alone is told of the type.
+          has("channel_id") ? "channel_id" : "entity_type",
+          "INVALID_CHANNEL_TYPE",
+          "Invalid channel type for event.",
+        ),
+      );
+    const startsAt = Date.parse(
+      (start as string | undefined) ?? event!.scheduled_start_time,
+    );
+    const ends = has("scheduled_end_time")
+      ? (end as string | null | undefined)
+      : event!.scheduled_end_time;
+    if (external && !ends)
+      problems.push(
+        problem(
+          "scheduled_end_time",
+          "END_REQUIRED",
+          "An end time is required for external events.",
+        ),
+      );
+    if (
+      event?.status === GuildScheduledEventStatus.Active &&
+      start != null &&
+      startsAt !== Date.parse(event.scheduled_start_time)
+    )
+      return formError([
+        problem(
+          "scheduled_start_time",
+          "SCHEDULE_INVALID_START_BY_STATUS",
+          "Cannot update start time of non-scheduled event.",
+        ),
+      ]);
+    if (start != null && startsAt < Date.now())
+      problems.push(
+        problem(
+          "scheduled_start_time",
+          "SCHEDULE_PAST",
+          "Cannot schedule event in the past.",
+        ),
+      );
+    if (ends && Date.parse(ends) < startsAt)
+      problems.push(
+        problem(
+          "scheduled_end_time",
+          "SCHEDULE_END_BEFORE_START",
+          "Cannot schedule event to end before starting.",
+        ),
+      );
+    const fiveYears = new Date();
+    fiveYears.setFullYear(fiveYears.getFullYear() + 5);
+    for (const [field, value] of Object.entries({
+      scheduled_start_time: start,
+      scheduled_end_time: end,
+    }))
+      if (value != null && Date.parse(String(value)) > fiveYears.getTime())
+        problems.push(
+          problem(
+            field,
+            "SCHEDULE_FUTURE",
+            "Scheduled start and end times must be within five years.",
+          ),
+        );
+    if (event && status != null)
+      problems.push(...statusProblems(event, status));
+    return formError(problems);
+  }
+
+  // Modify Guild Scheduled Event: "Only the following are valid status changes: SCHEDULED --> ACTIVE,
+  // ACTIVE --> COMPLETED, SCHEDULED --> CANCELED".
+  const statusProblems = (event: APIGuildScheduledEvent, next: unknown) => {
+    const { Scheduled, Active, Completed, Canceled } =
+      GuildScheduledEventStatus;
+    if (
+      next === event.status ||
+      (event.status === Scheduled && next !== Completed) ||
+      (event.status === Active && next === Completed)
+    )
+      return [];
+    if (next === Completed)
+      return [
+        problem(
+          "status",
+          "INVALID_COMPLETE",
+          "Cannot complete a non-active event.",
+        ),
+      ];
+    return [
+      next === Canceled
+        ? problem(
+            "status",
+            "INVALID_CANCEL",
+            "Cannot cancel an active or completed event.",
+          )
+        : problem(
+            "status",
+            "INVALID_STATUS_UPDATE",
+            "Cannot perform status update.",
+          ),
+    ];
+  };
+
+  // Create Guild Scheduled Event. A VOICE event needs a voice channel_id, an EXTERNAL one
+  // entity_metadata.location and scheduled_end_time. `image` sets the cover, any kind of picture; data
+  // that isn't one leaves the event without (test guild, 2026-12-29). Stage events and recurrence_rule are
+  // a Gap, as is the 100 SCHEDULED/ACTIVE limit, whose error isn't documented.
   rest.route(
     "POST",
     "/guilds/:guildId/scheduled-events",
@@ -370,72 +587,36 @@ export function registerScheduledEventRoutes(
       const guild = state.guilds.get(req.params.guildId!);
       if (!guild) return respond.error(404, 10004, "Unknown Guild");
       const body = (req.body ?? {}) as Record<string, unknown>;
+      const invalid = eventError(guild, body);
+      if (invalid) return invalid;
       if (body.entity_type === GuildScheduledEventEntityType.StageInstance)
         return rest.gap("a stage scheduled event");
-      if (body.image != null) {
-        const problem = coverProblem(body.image);
-        if (problem) return problem;
-      }
       if (body.recurrence_rule != null)
         return rest.gap("a recurring scheduled event");
       const active = scheduledEventsIn(mock, guild.id).filter(
-        (e) =>
-          e.status === GuildScheduledEventStatus.Scheduled ||
-          e.status === GuildScheduledEventStatus.Active,
+        (e) => !FINISHED.includes(e.status),
       );
       if (active.length >= 100)
         return rest.gap("more than 100 scheduled or active events");
-      const voice = body.entity_type === GuildScheduledEventEntityType.Voice;
-      const external =
-        body.entity_type === GuildScheduledEventEntityType.External;
-      const channel =
-        typeof body.channel_id === "string"
-          ? state.channels.get(body.channel_id)
-          : undefined;
-      const location = (body.entity_metadata as { location?: unknown } | null)
-        ?.location;
-      if (
-        typeof body.name !== "string" ||
-        lengthOf(body.name) < 1 ||
-        lengthOf(body.name) > 100 ||
-        body.privacy_level !== GuildScheduledEventPrivacyLevel.GuildOnly ||
-        !isTime(body.scheduled_start_time) ||
-        (!voice && !external) ||
-        (voice &&
-          (channel?.type !== ChannelType.GuildVoice ||
-            channel.guild_id !== guild.id)) ||
-        (external &&
-          (body.channel_id != null ||
-            typeof location !== "string" ||
-            !isTime(body.scheduled_end_time)))
-      )
-        return respond.invalidFormBody();
-      if (
-        eventPermissionProblem(mock, guild, state.bot.id, {
-          channel_id: channel?.id ?? null,
-        })
-      )
-        return respond.missingPermissions();
+      const channelId = (body.channel_id as string | undefined) ?? null;
+      const refused = denied(guild, { channel_id: channelId });
+      if (refused) return refused;
       const event = {
         id: snowflake(),
         guild_id: guild.id,
-        channel_id: channel?.id ?? null,
+        channel_id: channelId,
         creator_id: state.bot.id,
         creator: state.bot,
-        name: body.name,
+        name: String(body.name).trim(),
         description: (body.description as string | undefined) ?? null,
-        scheduled_start_time: new Date(
-          body.scheduled_start_time as string,
-        ).toISOString(),
-        scheduled_end_time: isTime(body.scheduled_end_time)
-          ? new Date(body.scheduled_end_time as string).toISOString()
-          : null,
+        scheduled_start_time: isoDate(body.scheduled_start_time)!,
+        scheduled_end_time: isoDate(body.scheduled_end_time),
         privacy_level: GuildScheduledEventPrivacyLevel.GuildOnly,
         status: GuildScheduledEventStatus.Scheduled,
         entity_type: body.entity_type,
         entity_id: null,
-        entity_metadata: external ? { location } : null,
-        image: body.image != null ? coverHash() : null,
+        entity_metadata: channelId ? null : placeOf(body.entity_metadata),
+        image: pictureFrom(body.image).hash ?? null,
         recurrence_rule: null,
         sku_ids: [],
         guild_scheduled_event_exceptions: [],
@@ -447,30 +628,21 @@ export function registerScheduledEventRoutes(
     }),
   );
 
-  // Modify Guild Scheduled Event. "Only the following are valid status changes: SCHEDULED -->
-  // ACTIVE, ACTIVE --> COMPLETED, SCHEDULED --> CANCELED". `image` replaces the cover; null isn't
-  // documented as removing it, so that's a Gap. Changing channel_id or entity_type, and
-  // recurrence_rule, are a Gap. Someone else's event needs Manage Events. An invalid
-  // change answering 50035 is inferred.
+  // Modify Guild Scheduled Event. `image` replaces the cover, and null or data that isn't a picture takes
+  // it away. An event that's over takes no change (all from the test guild, 2026-12-29). A new
+  // recurrence_rule is a Gap. Someone else's event needs Manage Events.
   const MODIFIABLE = [
     "name",
     "description",
     "scheduled_start_time",
     "scheduled_end_time",
     "status",
+    "entity_type",
     "entity_metadata",
+    "channel_id",
     "privacy_level",
     "image",
   ];
-  const NEXT_STATUS: Partial<
-    Record<GuildScheduledEventStatus, GuildScheduledEventStatus[]>
-  > = {
-    [GuildScheduledEventStatus.Scheduled]: [
-      GuildScheduledEventStatus.Active,
-      GuildScheduledEventStatus.Canceled,
-    ],
-    [GuildScheduledEventStatus.Active]: [GuildScheduledEventStatus.Completed],
-  };
   rest.route(
     "PATCH",
     "/guilds/:guildId/scheduled-events/:eventId",
@@ -480,60 +652,46 @@ export function registerScheduledEventRoutes(
       const event = eventIn(guild, req.params.eventId!);
       if (!event) return unknownEvent();
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const other = Object.keys(body).find((key) => !MODIFIABLE.includes(key));
+      const other = Object.keys(body).find(
+        (key) =>
+          !MODIFIABLE.includes(key) &&
+          !(key === "recurrence_rule" && body[key] === null),
+      );
       if (other) return rest.gap(`PATCH a scheduled event's ${other}`);
-      if (eventPermissionProblem(mock, guild, state.bot.id, event))
-        return respond.missingPermissions();
-      if ("image" in body) {
-        if (body.image === null)
-          return rest.gap("removing a scheduled event's cover");
-        const problem = coverProblem(body.image);
-        if (problem) return problem;
-      }
-      const status = body.status as GuildScheduledEventStatus | undefined;
-      const location = (body.entity_metadata as { location?: unknown } | null)
-        ?.location;
-      if (
-        ("name" in body &&
-          (typeof body.name !== "string" ||
-            lengthOf(body.name) < 1 ||
-            lengthOf(body.name) > 100)) ||
-        ("privacy_level" in body &&
-          body.privacy_level !== GuildScheduledEventPrivacyLevel.GuildOnly) ||
-        ("scheduled_start_time" in body &&
-          !isTime(body.scheduled_start_time)) ||
-        ("scheduled_end_time" in body && !isTime(body.scheduled_end_time)) ||
-        ("entity_metadata" in body &&
-          (event.entity_type !== GuildScheduledEventEntityType.External ||
-            typeof location !== "string")) ||
-        (status !== undefined &&
-          status !== event.status &&
-          !NEXT_STATUS[event.status]?.includes(status))
-      )
-        return respond.invalidFormBody();
+      const refused = denied(guild, event);
+      if (refused) return refused;
+      if (FINISHED.includes(event.status))
+        return respond.error(403, 180000, "Cannot update a finished event");
+      const invalid = eventError(guild, body, event);
+      if (invalid) return invalid;
+      if (body.entity_type === GuildScheduledEventEntityType.StageInstance)
+        return rest.gap("a stage scheduled event");
       const changed = event as {
-        name: string;
-        description?: string | null;
-        scheduled_start_time: string;
-        scheduled_end_time: string | null;
-        status: GuildScheduledEventStatus;
-        entity_metadata: { location?: string } | null;
+        -readonly [
+          K in keyof APIGuildScheduledEvent
+        ]: APIGuildScheduledEvent[K];
       };
-      if ("name" in body) changed.name = body.name as string;
+      if ("channel_id" in body) {
+        const moved = denied(guild, {
+          ...event,
+          channel_id: body.channel_id as string | null,
+        });
+        if (moved) return moved;
+        changed.channel_id = body.channel_id as string | null;
+      }
+      if ("name" in body) changed.name = String(body.name).trim();
       if ("description" in body)
         changed.description = (body.description as string | null) ?? null;
-      if ("scheduled_start_time" in body)
-        changed.scheduled_start_time = new Date(
-          body.scheduled_start_time as string,
-        ).toISOString();
+      if (body.scheduled_start_time != null)
+        changed.scheduled_start_time = isoDate(body.scheduled_start_time)!;
       if ("scheduled_end_time" in body)
-        changed.scheduled_end_time = new Date(
-          body.scheduled_end_time as string,
-        ).toISOString();
-      if (status !== undefined) changed.status = status;
+        changed.scheduled_end_time = isoDate(body.scheduled_end_time);
+      if (body.status != null) changed.status = Number(body.status);
+      if (body.entity_type != null)
+        changed.entity_type = body.entity_type as GuildScheduledEventEntityType;
       if ("entity_metadata" in body)
-        changed.entity_metadata = { location: location as string };
-      if ("image" in body) event.image = coverHash();
+        changed.entity_metadata = placeOf(body.entity_metadata);
+      if ("image" in body) changed.image = pictureFrom(body.image).hash ?? null;
       announce(mock, GatewayDispatchEvents.GuildScheduledEventUpdate, event);
       recordAudit(mock, guild, {
         action_type: AuditLogEvent.GuildScheduledEventUpdate,
@@ -556,8 +714,8 @@ export function registerScheduledEventRoutes(
       if (!guild) return respond.error(404, 10004, "Unknown Guild");
       const event = eventIn(guild, req.params.eventId!);
       if (!event) return unknownEvent();
-      if (eventPermissionProblem(mock, guild, state.bot.id, event))
-        return respond.missingPermissions();
+      const refused = denied(guild, event);
+      if (refused) return refused;
       removeEvent(mock, guild, state.bot.id, event, reasonOf(req));
       return respond.noContent();
     }),
@@ -575,9 +733,9 @@ export function registerScheduledEventRoutes(
       const event = eventIn(guild, req.params.eventId!);
       if (!event) return unknownEvent();
       if (!visible(guild, event)) return respond.missingAccess();
+      const malformed = formError(limitProblems(req.query, 100));
+      if (malformed) return malformed;
       const limit = Number(req.query.get("limit") ?? 100);
-      if (!Number.isInteger(limit) || limit < 1 || limit > 100)
-        return respond.invalidFormBody();
       const before = req.query.get("before");
       const after = req.query.get("after");
       const withMember = req.query.get("with_member") === "true";

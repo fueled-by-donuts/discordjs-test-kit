@@ -11,9 +11,18 @@ import {
 import { isVoice } from "./access.js";
 import { reasonOf, recordAudit } from "./audit.js";
 import { emojiKey, reactionEmoji } from "./emojis.js";
-import { formError } from "./limits.js";
+import {
+  badLength,
+  dateProblems,
+  formError,
+  idListProblems,
+  limitProblems,
+  notOneOf,
+  REQUIRED,
+} from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { Permission } from "./payloads.js";
+import { ORDINARY } from "./references.js";
 import { respond, type RestHandler, type RestRequest } from "./rest.js";
 import { archivedAnswer, writeSystemMessage } from "./threads.js";
 
@@ -45,6 +54,8 @@ export function registerMessageRoutes(
 
   const guildIdOf = (channel: APIChannel) =>
     "guild_id" in channel && channel.guild_id ? channel.guild_id : undefined;
+  const systemMessage = () =>
+    respond.error(400, 50021, "Cannot execute action on a system message");
   /** The channel and message a route names, or the refusal Discord gives. */
   const target = (req: RestRequest, needed: bigint) => {
     const channel = state.channels.get(req.params.channelId!);
@@ -89,19 +100,15 @@ export function registerMessageRoutes(
       if (!channel) return respond.unknownChannel();
       const denied = mock.checkBotPerms(channel, 0n);
       if (denied) return denied;
+      const before = req.query.get("before");
+      const malformed = formError([
+        ...limitProblems(req.query, 50),
+        ...dateProblems(["before"], before),
+      ]);
+      if (malformed) return malformed;
       if (mock.checkBotPerms(channel, Permission.ReadMessageHistory))
         return respond.json({ items: [], has_more: false });
-      const before = req.query.get("before");
-      // The test guild refused a number, a snowflake and a word (2026-12-29).
-      if (before && !/^\d{4}-\d{2}-\d{2}/.test(before))
-        return formError([
-          {
-            path: ["before"],
-            code: "DATE_TIME_TYPE_PARSE",
-            message: `Could not parse ${before}. Should be ISO8601.`,
-          },
-        ])!;
-      const limit = Math.min(50, Number(req.query.get("limit") ?? 50));
+      const limit = Number(req.query.get("limit") ?? 50);
       const pins = pinsIn(channel).filter(
         (m) => !before || pinnedAt.get(m.id)! < new Date(before).toISOString(),
       );
@@ -139,7 +146,8 @@ export function registerMessageRoutes(
   // Pin and Unpin Message need PIN_MESSAGES, split from MANAGE_MESSAGES on 2026-02-23
   // (discord-api-docs change-log). 204, fires CHANNEL_PINS_UPDATE, and MESSAGE_UPDATE with the
   // message's new `pinned` (contract run 48617148198). Pinning a pinned message,
-  // or unpinning one that isn't, is answered 204 without an event (inferred, not checked).
+  // or unpinning one that isn't, is answered 204 (2026-12-29), without an event (inferred). A message that
+  // isn't there is 10008 as a 400 here, and one of Discord's own can't be pinned (2026-12-29).
   // The test guild also asked for READ_MESSAGE_HISTORY, and took no pin in a voice channel's chat, with
   // PIN_MESSAGES or without (2026-12-29). A stage's did the same in the answers Discord gave
   // github.com/SilentHacks/simcord (2026-11-06). Which of the two comes first is inferred, not checked.
@@ -157,13 +165,20 @@ export function registerMessageRoutes(
           "This message cannot be pinned in this channel",
         ),
       };
-    return target(req, Permission.PinMessages | Permission.ReadMessageHistory);
+    const found = target(
+      req,
+      Permission.PinMessages | Permission.ReadMessageHistory,
+    );
+    return channel && found.refused?.status === 404
+      ? { refused: respond.error(400, 10008, "Unknown Message") }
+      : found;
   };
   const pin = authed((req) => {
     const { refused, channel, message } = pinTarget(req);
     if (refused) return refused;
     const archived = archivedAnswer(channel);
     if (archived) return archived;
+    if (!ORDINARY.includes(message.type)) return systemMessage();
     if (message.pinned) return respond.noContent();
     if (pinsIn(channel).length >= MAX_PINS)
       return respond.error(
@@ -218,23 +233,29 @@ export function registerMessageRoutes(
           50003,
           "Cannot execute action on a DM channel",
         );
+      const hidden = mock.checkBotPerms(channel, 0n);
+      if (hidden) return hidden;
+      const ids = ((
+        req.body as RESTPostAPIChannelMessagesBulkDeleteJSONBody | undefined
+      )?.messages ?? null) as string[] | null;
+      // The list before the permission, and 50035 for its length rather than the code table's 50016
+      // (test guild, 2026-12-29).
+      const malformed = formError(
+        ids === null
+          ? [{ path: ["messages"], ...REQUIRED }]
+          : [
+              ...badLength(["messages"], ids, 2, 100),
+              ...idListProblems(["messages"], ids),
+            ],
+      );
+      if (malformed || !ids) return malformed;
       const denied = mock.checkBotPerms(channel, Permission.ManageMessages);
       if (denied) return denied;
-      const ids: unknown = (
-        req.body as RESTPostAPIChannelMessagesBulkDeleteJSONBody | undefined
-      )?.messages;
-      if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string"))
-        return respond.invalidFormBody();
-      // Contract run 11: one id is 400 + 50035, not 50016 as the code table suggests. Over 100 is
-      // taken to be the same (inferred, not checked).
-      if (ids.length < 2 || ids.length > 100) return respond.invalidFormBody();
-      // Which code a duplicate gets isn't documented: 50035 is inferred, not checked.
-      if (new Set(ids).size !== ids.length) return respond.invalidFormBody();
       if (ids.some((id) => Date.now() - createdAt(id) > TWO_WEEKS_MS))
         return respond.error(
           400,
           50034,
-          "A message provided was too old to bulk delete",
+          "You can only bulk delete messages that are under 14 days old.",
         );
       const archived = archivedAnswer(channel);
       if (archived) return archived;
@@ -293,10 +314,18 @@ export function registerMessageRoutes(
     authed((req) => {
       const { refused, message } = target(req, Permission.ReadMessageHistory);
       if (refused) return refused;
+      const type = req.query.get("type");
+      const malformed = formError([
+        ...limitProblems(req.query, 100),
+        ...(type && !["0", "1", "3"].includes(type)
+          ? [notOneOf(["type"], [0, 1, 3])]
+          : []),
+      ]);
+      if (malformed) return malformed;
       const emoji = reactionEmoji(state, message, req.params.emoji!);
       if (!emoji) return unknownEmoji();
       const after = BigInt(req.query.get("after") ?? 0);
-      const limit = Math.min(100, Number(req.query.get("limit") ?? 25));
+      const limit = Number(req.query.get("limit") ?? 25);
       const ids = [
         ...(state.reactors.get(`${message.id}:${emojiKey(emoji)}`) ?? []),
       ]
