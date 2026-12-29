@@ -7,9 +7,33 @@ head:
     content: "discordjs-test-kit: test discord.js bots against a fake Discord"
 ---
 
-A fake Discord that a stock discord.js `Client` logs in to, so a test runs the bot as it ships. It runs a real HTTP server (REST) and WebSocket server (Gateway) on `127.0.0.1`, keeps an in-memory model of guilds, channels, members, messages and interactions, and refuses what Discord refuses.
+import Sample from "../../components/Sample.astro";
 
-Nothing in discord.js is mocked. No `vi.mock("discord.js")`, no hand-built interactions, no spies on `interaction.reply`. A test builds a server, starts the bot, acts as members and reads what they would see.
+A fake Discord your discord.js bot logs in to, so a test runs the bot as it ships. A test builds a server, starts the bot, acts as its members and reads what they would see.
+
+<Sample name="readme" title="challenge.test.ts" />
+
+Nothing in discord.js is mocked. The kit runs an HTTP server and a WebSocket server on `127.0.0.1`, keeps track of the channels, members and messages, and refuses what Discord refuses.
+
+[Write your first test](/quickstart/), or [hand it to your coding agent](/agents/).
+
+## Bugs that mocks miss
+
+A test with mocks calls the command's handler with [a hand-built interaction](https://github.com/fueled-by-donuts/discordjs-test-kit/blob/main/examples/challenge/challenge.fakes.test.ts). The command is never registered or routed, so that test passes with each of these bugs in the bot. The test above fails:
+
+| Bug                                              | The test above fails with                                                                      |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| The command is registered as `/challenge-player` | `/challenge isn't registered. Registered: /challenge-player`                                   |
+| The option is registered as `player`             | `/challenge has no option "opponent". It has: player`                                          |
+| The handler checks for `"Challenge"`, capital C  | `the bot didn't answer within 3s, so Discord shows the user "The application did not respond"` |
+
+## Checked against Discord
+
+Every night, two bots send [more than 400 requests](https://github.com/fueled-by-donuts/discordjs-test-kit/actions/workflows/contract.yml) to a real Discord server, and the same ones to the kit. The run fails if a status or an error code differs. The requests cover messages, channels, threads, roles, permissions, webhooks and command registration.
+
+A bot can't run a command or press a button, so the nightly run doesn't cover how Discord handles those. There the kit follows Discord's documentation. [Discord rules the kit enforces](/reference/discord-rules/) says "inferred" where a rule hasn't been checked.
+
+When the bot sends a request the kit doesn't know, [the test fails and names it](/concepts/unmodelled-requests/).
 
 ## Install
 
@@ -20,5 +44,3 @@ npm install --save-dev discordjs-test-kit
 Peers: `discord.js` `^14.26.4` and `vitest` `^4.1.2 || ^5.0.0`. Node 22, 24 or 26.
 
 Vitest 5 needs Node 22.12 or later. On an older Node 22, use Vitest 4.1 with Vite 6: `npm install --save-dev vitest@4.1 vite@6`.
-
-Next: the [Quickstart](/quickstart/). Using a coding agent? [Get started with your agent](/agents/): one prompt, and it writes the tests.

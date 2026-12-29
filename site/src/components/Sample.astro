@@ -7,6 +7,12 @@ import { Code } from "@astrojs/starlight/components";
 
 interface Props {
   name: string;
+  /** The file name shown on the sample, when the reader's isn't ours. */
+  title?: string;
+  /** Shows only what the file's tests share: the bot, folded, and `startBot`. */
+  setup?: boolean;
+  /** Shows only the test with this title. */
+  test?: string;
 }
 
 const samples = import.meta.glob<string>("../../../test/docs/*.test.ts", {
@@ -18,17 +24,38 @@ const source = samples[`../../../test/docs/${Astro.props.name}.test.ts`];
 if (!source) throw new Error(`no sample test/docs/${Astro.props.name}.test.ts`);
 // Twoslash typechecks each sample as test/<name>.test.ts beside a hidden src/bot.ts, so the
 // reader's "../src/bot.js" import resolves to the fixture bot. The build runs from site/.
-const fixtureBot = resolve(process.cwd(), "../test/fixtures/bot.js");
+const botImport = /"(\.\.\/[^"]*\/bot\.js)"/.exec(source)?.[1];
+const fixtureBot = resolve(
+  process.cwd(),
+  "../test/docs",
+  botImport ?? "../fixtures/bot.js",
+);
 // llms.txt renders each page again as text, where hover types are noise and cost ~15s a file.
 const forText = Astro.url.pathname.endsWith(".txt");
-const code = source
+const file = source
+  // A comment on top of the file is for whoever works on the kit.
+  .replace(/^\/\*\*[\s\S]*?\*\/\n/, "")
   .replace('"../../src/index.js"', '"discordjs-test-kit"')
-  .replace('"../fixtures/bot.js"', '"../src/bot.js"');
+  .replace(`"${botImport}"`, '"../src/bot.js"');
+const { setup, test } = Astro.props;
+const firstTest = file.search(/^it\(/m);
+const oneTest =
+  test === undefined
+    ? undefined
+    : file
+        .slice(firstTest)
+        .split(/^(?=it\()/m)
+        .find((block) => block.startsWith(`it(${JSON.stringify(test)}`));
+if (test !== undefined && !oneTest)
+  throw new Error(`no test "${test}" in test/docs/${Astro.props.name}.test.ts`);
+// A single test is typechecked under the file's setup, which stays hidden.
+const hidden = oneTest ? file.slice(0, firstTest) : "";
+const code = oneTest ?? (setup ? file.slice(0, firstTest).trimEnd() : file);
 // A recipe's file opens with the bot it tests. Fold that part, so the page shows the test first.
-const bot = code.includes("\n// The bot: ")
+const bot = !oneTest && code.includes("\n// The bot: ")
   ? code.slice(0, code.search(/^(async function startBot|it)\(/m))
   : "";
-const title = `${Astro.props.name}.test.ts`;
+const title = Astro.props.title ?? `${Astro.props.name}.test.ts`;
 const files = `// @filename: src/bot.ts
 export * from "${fixtureBot}";
 // @filename: test/${title}
@@ -53,7 +80,7 @@ export * from "${fixtureBot}";
         </details>
       )}
       <Code
-        code={`${files}${bot}// ---cut---\n${code.slice(bot.length)}`}
+        code={`${files}${hidden}${bot}// ---cut---\n${code.slice(bot.length)}`}
         lang="ts"
         meta="twoslash"
         title={title}
