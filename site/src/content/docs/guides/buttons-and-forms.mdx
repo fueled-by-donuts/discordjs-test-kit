@@ -1,0 +1,57 @@
+---
+title: Buttons, menus and forms
+description: Press buttons, pick from select menus and fill in forms (modals) as a member, and read what the bot answers.
+sidebar:
+  order: 2
+---
+
+import Sample from "../../../components/Sample.astro";
+
+The bot here posts a sign-up panel for a raid, with three buttons and two menus. `startBot` runs `/raid` as the host, and each test gets the panel as `raid`:
+
+<Sample name="guide-buttons-and-forms" setup />
+
+## Press a button
+
+`click` finds the button by its label, or by its emoji when it has no label. This bot edits the panel, and `raid` shows the edit.
+
+<Sample
+  name="guide-buttons-and-forms"
+  test="adds a member who presses Join to the list"
+/>
+
+When the bot answers with a new message, `click` resolves with that one. Here it's a private reply, and the panel stays as it was:
+
+<Sample
+  name="guide-buttons-and-forms"
+  test="refuses to cancel for anyone but the host"
+/>
+
+## Pick from a menu
+
+`select` takes the label of the option, or several labels for a menu that allows it.
+
+<Sample
+  name="guide-buttons-and-forms"
+  test="confirms the role a member picks"
+/>
+
+For a menu of members, roles or channels, pass them instead of labels:
+
+<Sample
+  name="guide-buttons-and-forms"
+  test="invites the members someone picks"
+/>
+
+A panel can have several menus: the kit uses the one that offers what you pick.
+
+## Fill in a form
+
+When a press opens a form (a modal), pass what the member types as the last argument, by the label of each field. `click` then resolves with the bot's answer to the form.
+
+<Sample
+  name="guide-buttons-and-forms"
+  test="posts the time a member types in the form"
+/>
+
+`select`, `runCommand`, `runUserCommand` and `runMessageCommand` take a form last too. After a command without options, pass `{}` first: `alice.runCommand(channel, "feedback", {}, { Topic: "Docs" })`.

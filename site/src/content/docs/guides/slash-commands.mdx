@@ -1,0 +1,53 @@
+---
+title: Slash commands
+description: Run slash commands, subcommands and Apps menu commands as a member, and check their options, suggestions and private replies.
+sidebar:
+  order: 1
+---
+
+import Sample from "../../../components/Sample.astro";
+
+The bot here has a `/tag` command with two subcommands, and a command in the Apps menu of a member. Every test starts it the same way:
+
+<Sample name="guide-slash-commands" setup />
+
+`commands` is what the bot's deploy script sends to Discord. `start` registers it, so a command or an option that isn't in it can't be used in a test either.
+
+## Run a command
+
+Type the command as in the Discord app, with a space before a subcommand. Options go by name.
+
+<Sample name="guide-slash-commands" test="posts a saved answer" />
+
+`runCommand` resolves with the reply a member reads. This bot defers first, and the test gets the answer, not "Bot is thinking…".
+
+A user, role or channel option takes what `discord.member`, `discord.role` or `discord.textChannel` returned, and a file option takes `{ name, data, contentType }`.
+
+## Private replies
+
+A reply only one member can see comes back from `runCommand` like any other. `discord.messages(channel)` is what everyone in the channel sees, so it isn't there.
+
+<Sample
+  name="guide-slash-commands"
+  test="lists the saved answers to whoever asked, and nobody else"
+/>
+
+## Suggestions as you type
+
+`typeInOption` types in an option that has autocomplete, and resolves with what the bot suggests.
+
+<Sample
+  name="guide-slash-commands"
+  test="suggests the tags that start with what's typed"
+/>
+
+## Commands in the Apps menu
+
+`runUserCommand` picks a command from a member's Apps menu. For a message's, use `runMessageCommand`, as in [Report a message](/recipes/report-form/).
+
+<Sample
+  name="guide-slash-commands"
+  test="shows a member's nickname from their Apps menu"
+/>
+
+To test who may run a command, see [Permissions](/guides/permissions/).

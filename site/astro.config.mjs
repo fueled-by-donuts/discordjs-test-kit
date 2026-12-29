@@ -41,6 +41,7 @@ export default defineConfig({
             "concepts/unmodelled-requests",
             "concepts/failed-tests",
             "check-permissions",
+            "guides/**",
             "recipes/**",
             "testing-guide",
           ],
@@ -68,6 +69,10 @@ export default defineConfig({
         {
           label: "Concepts",
           items: [{ autogenerate: { directory: "concepts" } }],
+        },
+        {
+          label: "Guides",
+          items: [{ autogenerate: { directory: "guides" } }],
         },
         {
           label: "Recipes",

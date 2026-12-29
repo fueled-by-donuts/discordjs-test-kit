@@ -1,0 +1,57 @@
+---
+title: Permissions
+description: Test who may run a command, and what the bot says when Discord refuses it a permission or a role.
+sidebar:
+  order: 3
+---
+
+import Sample from "../../../components/Sample.astro";
+
+Two sets of permissions decide what happens: the member's, and the bot's own. The bot here has `/announce` and `/promote`, both for members with Manage Server.
+
+<Sample name="guide-permissions" setup />
+
+- `permissions` on a member gives them a role with those permissions. For someone who can do everything, use `discord.owner(server)`.
+- `permissions` in `start` is what the bot's invite link grants. Without it, the bot has only what everyone in the server has.
+
+## Who may run a command
+
+An admin can run it:
+
+<Sample name="guide-permissions" test="announces for an admin" />
+
+Discord doesn't show the command to a member without its `setDefaultMemberPermissions`, so `runCommand` rejects:
+
+<Sample
+  name="guide-permissions"
+  test="doesn't let a member without Manage Server announce"
+/>
+
+A server's admins can change who uses a command, under Server Settings, Integrations. `setCommandPermissions` does the same, after `start`:
+
+<Sample
+  name="guide-permissions"
+  test="lets a member announce once an admin allows them"
+/>
+
+## When the bot lacks a permission
+
+`discord.deny(channel, "bot", …)` takes a permission from the bot in one channel. Discord then refuses the message with `50013 Missing Permissions`, and the test checks what the member reads.
+
+<Sample
+  name="guide-permissions"
+  test="says so when it can't write in the channel"
+/>
+
+To take it in the whole server, leave it out of `start`, as [A moderation command](/recipes/moderation-command/) does. [Check permissions](/check-permissions/) runs your tests without each of the bot's permissions in turn, and reports where it crashes or doesn't answer.
+
+## Roles above the bot's
+
+A bot with Manage Roles can still only give out roles below its own. The ones made before `start` are below it, so move one up to test the refusal:
+
+<Sample
+  name="guide-permissions"
+  test="says so when the role is above its own"
+/>
+
+What a member and the bot can do by default, and how to hide a channel, is in [The server](/concepts/the-server/).
