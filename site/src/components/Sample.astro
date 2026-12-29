@@ -30,8 +30,8 @@ const fixtureBot = resolve(
   "../test/docs",
   botImport ?? "../fixtures/bot.js",
 );
-// llms.txt renders each page again as text, where hover types are noise and cost ~15s a file.
-const forText = Astro.url.pathname.endsWith(".txt");
+// llms.txt and the .md pages render each page again as text, where hover types are noise and cost ~15s a file.
+const forText = /\.(txt|md)$/.test(Astro.url.pathname);
 const file = source
   // A comment on top of the file is for whoever works on the kit.
   .replace(/^\/\*\*[\s\S]*?\*\/\n/, "")

@@ -1,0 +1,22 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import { sections } from "../docs-index.mjs";
+---
+
+<StarlightPage frontmatter={{ title: "Page not found", template: "splash" }}>
+  <p>Nothing is at this address. These are the pages of the docs:</p>
+  {
+    sections.map(({ label, pages }) => (
+      <>
+        <h2>{label}</h2>
+        <ul>
+          {pages.map(({ slug, title, description }) => (
+            <li>
+              <a href={`/${slug}/`}>{title}</a>: {description}
+            </li>
+          ))}
+        </ul>
+      </>
+    ))
+  }
+</StarlightPage>
