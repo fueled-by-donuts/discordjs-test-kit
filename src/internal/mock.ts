@@ -1,3 +1,4 @@
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { EventEmitter } from "node:events";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -55,6 +56,7 @@ import {
 } from "./audit.js";
 import { moderateMessage, registerAutoModRoutes } from "./automod.js";
 import { canTrustCertificates } from "./certificate.js";
+import { now as botNow, skip } from "./clock.js";
 import {
   overridesFor,
   registerCommandPermissionRoutes,
@@ -214,6 +216,9 @@ const MAX_BUSY_WAIT_MS = 10_000;
  */
 const QUIET_CONFIRM_TURNS = 3;
 
+/** interactions/receiving-and-responding: "Interaction tokens are valid for 15 minutes". */
+const INTERACTION_TOKEN_MS = 15 * 60_000;
+
 /** A command's name with its subcommand group and subcommand: "ticket panel create". */
 function fullName(data: APIApplicationCommandInteractionData): string {
   const names = [data.name];
@@ -247,8 +252,9 @@ export class InteractionRun extends EventEmitter<{ change: [] }> {
   commandName?: string;
   /** The message or the user a context-menu command was used on. */
   target?: { message: string } | { user: string };
-  // Discord's deadline runs on its clock, which a starved bot process can't slow: wall time.
-  readonly createdAt = wall.now();
+  // Discord's deadlines run on its clock, which a starved bot process can't slow: wall time, and
+  // what the test skipped.
+  readonly createdAt = botNow();
 
   constructor(
     private mock: DiscordMock,
@@ -329,6 +335,7 @@ export class InteractionRun extends EventEmitter<{ change: [] }> {
       }, MAX_BUSY_WAIT_MS);
       const arm = () => {
         runnable.clearTimeout(timer);
+        if (this.mock.openRequests > 0) return;
         timer = runnable.setTimeout(() => {
           cleanup();
           if (whenQuiet === "settle") return resolve(this);
@@ -368,7 +375,7 @@ export class InteractionRun extends EventEmitter<{ change: [] }> {
       this.type === InteractionType.ApplicationCommandAutocomplete
         ? "Loading options failed"
         : "The application did not respond";
-    const leftMs = Math.max(0, this.createdAt + deadlineMs + 250 - wall.now());
+    const leftMs = Math.max(0, this.createdAt + deadlineMs + 250 - botNow());
     return this.waitUntil((r) => r.state !== "pending", leftMs).catch(() => {
       // A button that deletes its own message without answering the press: with the message gone,
       // there's nowhere for the app to say it failed (inferred, not checked).
@@ -465,6 +472,16 @@ export class DiscordMock {
   private interactions = new Map<string, InteractionRun>();
   /** REST requests the bot has open. With `activity`, tells when the bot has gone quiet. */
   private inFlight = 0;
+  /**
+   * Requests the bot has made that aren't answered yet. undici, which discord.js sends with, announces each
+   * as it's made, before it reaches the server and counts as open: on a busy machine that can take longer
+   * than a quiet spell.
+   */
+  private readonly sending = new Set<object>();
+  /** While a skip waits on what a timer started, how long the bot has taken at most before a request. */
+  private thinking = false;
+  private longestThought = 0;
+  private readonly stopWatchingRequests = this.watchRequests();
   readonly activity = new EventEmitter<{ change: [] }>();
   /** When the bot last sent a request, got an answer or was sent a dispatch, in runnable time. */
   private lastActivityAt = runnable.now();
@@ -550,6 +567,8 @@ export class DiscordMock {
 
   async close() {
     this.releaseClock();
+    this.stopWatchingRequests();
+    this.sending.clear();
     this.voiceServer.close();
     this.gateway.close();
     this.server.closeAllConnections();
@@ -1099,7 +1118,7 @@ export class DiscordMock {
         generation++;
         runnable.clearTimeout(quiet);
         const started = generation;
-        if (this.inFlight > 0) return;
+        if (this.openRequests > 0) return;
         const left = quietMs - (runnable.now() - this.lastActivityAt);
         // Already quiet long enough: a 0ms timer would still cost a timer phase (1ms in Node).
         if (left <= 0) confirm(QUIET_CONFIRM_TURNS, started);
@@ -1113,7 +1132,7 @@ export class DiscordMock {
         cleanup();
         reject(
           new Error(
-            `discordjs-test-kit: the bot was still busy after ${timeoutMs / 1000}s (${this.inFlight} requests open)`,
+            `discordjs-test-kit: the bot was still busy after ${timeoutMs / 1000}s (${this.openRequests} requests open)`,
           ),
         );
       }, timeoutMs);
@@ -1126,6 +1145,76 @@ export class DiscordMock {
       this.activity.on("change", restart);
       restart();
     });
+  }
+
+  /** Requests the bot is waiting on, those still on their way here included. */
+  get openRequests(): number {
+    return Math.max(this.inFlight, this.sending.size);
+  }
+
+  /** Follows the bot's requests from the moment it makes them, until the function it returns is called. */
+  private watchRequests(): () => void {
+    const made = (message: unknown) => {
+      const { request } = message as { request: { origin?: unknown } };
+      // The API is at an http url, files at an https one, on the same port.
+      const origin = String(request.origin).replace(/^https:/, "http:");
+      if (`${origin}/api` !== this.apiUrl) return;
+      this.sending.add(request);
+      if (this.thinking)
+        this.longestThought = Math.max(
+          this.longestThought,
+          runnable.now() - this.lastActivityAt,
+        );
+      this.activity.emit("change");
+    };
+    const answered = (message: unknown) => {
+      const { request } = message as { request: object };
+      if (this.sending.delete(request)) this.activity.emit("change");
+    };
+    // undici's docs, api/DiagnosticsChannel.
+    const channels = [
+      ["undici:request:create", made],
+      ["undici:request:headers", answered],
+      ["undici:request:error", answered],
+    ] as const;
+    for (const [name, listener] of channels) subscribe(name, listener);
+    return () => {
+      for (const [name, listener] of channels) unsubscribe(name, listener);
+    };
+  }
+
+  /**
+   * Moves the bot's clock `ms` forward, and waits after each timer that left work under way for the bot to
+   * go quiet, so one timer's requests land before the next fires.
+   *
+   * A request made straight away is known at once. The bot may do something the kit can't see first, such as
+   * a query. The wait for that shrinks as timers fire, so a long loop costs half a second in all, unless the bot
+   * turns out to do such work: then it lasts three times as long as the bot took, for 2 seconds in all.
+   */
+  async skipTime(ms: number, quietMs: number): Promise<void> {
+    let working = 0;
+    let left = 2_000;
+    this.longestThought = 0;
+    await skip(ms, async () => {
+      let spell = quietMs / ++working;
+      if (left > 0 && this.longestThought * 3 > spell) {
+        spell = Math.min(quietMs, this.longestThought * 3);
+        left -= spell;
+      }
+      // What the bot answers a timer with is still to come, so the quiet spell counts from here.
+      this.activity.emit("change");
+      this.thinking = true;
+      try {
+        await this.waitForIdle({
+          // Under a millisecond, the turns it always waits are enough.
+          quietMs: spell < 1 ? 0 : spell,
+          timeoutMs: MAX_BUSY_WAIT_MS,
+        });
+      } finally {
+        this.thinking = false;
+      }
+    });
+    await this.waitForIdle({ quietMs });
   }
 
   /** The next message created or edited that matches `predicate`. */
@@ -3521,7 +3610,7 @@ export class DiscordMock {
       if (!run || run.token !== req.params.token)
         return respond.unknownInteraction();
       if (run.state !== "pending") return respond.alreadyAcknowledged();
-      if (wall.now() - run.createdAt > this.interactionDeadlineMs)
+      if (botNow() - run.createdAt > this.interactionDeadlineMs)
         return respond.unknownInteraction();
 
       const body = req.body as RESTPostAPIInteractionCallbackJSONBody;
@@ -3644,40 +3733,48 @@ export class DiscordMock {
       );
     };
 
-    rest.route("PATCH", "/webhooks/:appId/:token/messages/@original", (req) => {
-      const run = runFor(req);
+    /** A Route an interaction's token gives access to. Once the token expires, it's refused. */
+    const tokenRoute = (
+      method: string,
+      path: string,
+      handler: (
+        req: RestRequest,
+        run: InteractionRun | undefined,
+      ) => ReturnType<RestHandler>,
+    ) =>
+      rest.route(method, `/webhooks/:appId/:token${path}`, (req) => {
+        const run = runFor(req);
+        return run && botNow() - run.createdAt > INTERACTION_TOKEN_MS
+          ? respond.invalidWebhookToken()
+          : handler(req, run);
+      });
+
+    tokenRoute("PATCH", "/messages/@original", (req, run) => {
       if (!run || run.state === "pending") return respond.unknownWebhook();
       const original = run.original;
       if (!original) return respond.unknownMessage();
       return editOriginal(run, original, req);
     });
 
-    rest.route("GET", "/webhooks/:appId/:token/messages/@original", (req) => {
-      const run = runFor(req);
+    tokenRoute("GET", "/messages/@original", (req, run) => {
       return run?.original
         ? respond.json(run.original)
         : respond.unknownMessage();
     });
 
     // interactions/receiving-and-responding#delete-original-interaction-response: 204.
-    rest.route(
-      "DELETE",
-      "/webhooks/:appId/:token/messages/@original",
-      (req) => {
-        const run = runFor(req);
-        if (!run || run.state === "pending") return respond.unknownWebhook();
-        const original = run.original;
-        if (!original) return respond.unknownMessage();
-        this.deleteMessage(original);
-        run.emit("change");
-        return respond.noContent();
-      },
-    );
+    tokenRoute("DELETE", "/messages/@original", (req, run) => {
+      if (!run || run.state === "pending") return respond.unknownWebhook();
+      const original = run.original;
+      if (!original) return respond.unknownMessage();
+      this.deleteMessage(original);
+      run.emit("change");
+      return respond.noContent();
+    });
 
     // Get, Modify and Delete Followup Message "do not support ephemeral followups"; what Discord
     // answers for one is undocumented, so it's a Gap.
-    const followupFor = (req: RestRequest) => {
-      const run = runFor(req);
+    const followupFor = (req: RestRequest, run: InteractionRun | undefined) => {
       const sent = run?.followups.find((m) => m.id === req.params.messageId);
       const message = sent && state.find(sent);
       if (!run || !message) return { refused: respond.unknownMessage() };
@@ -3686,44 +3783,35 @@ export class DiscordMock {
       return { run, message };
     };
 
-    rest.route("GET", "/webhooks/:appId/:token/messages/:messageId", (req) => {
-      const { refused, message } = followupFor(req);
+    tokenRoute("GET", "/messages/:messageId", (req, run) => {
+      const { refused, message } = followupFor(req, run);
       return refused ?? respond.json(message);
     });
 
-    rest.route(
-      "PATCH",
-      "/webhooks/:appId/:token/messages/:messageId",
-      (req) => {
-        const { refused, run, message } = followupFor(req);
-        if (refused) return refused;
-        const { answer, apply } = messageEdit(this, {
-          ...writtenBy(run, req),
-          message,
-          body: req.body,
-        });
-        if (answer) return answer;
-        const updated = apply();
-        run.emit("change");
-        return respond.json(updated);
-      },
-    );
+    tokenRoute("PATCH", "/messages/:messageId", (req, byToken) => {
+      const { refused, run, message } = followupFor(req, byToken);
+      if (refused) return refused;
+      const { answer, apply } = messageEdit(this, {
+        ...writtenBy(run, req),
+        message,
+        body: req.body,
+      });
+      if (answer) return answer;
+      const updated = apply();
+      run.emit("change");
+      return respond.json(updated);
+    });
 
-    rest.route(
-      "DELETE",
-      "/webhooks/:appId/:token/messages/:messageId",
-      (req) => {
-        const { refused, run, message } = followupFor(req);
-        if (refused) return refused;
-        this.deleteMessage(message);
-        run.followups.splice(run.followups.indexOf(message), 1);
-        run.emit("change");
-        return respond.noContent();
-      },
-    );
+    tokenRoute("DELETE", "/messages/:messageId", (req, byToken) => {
+      const { refused, run, message } = followupFor(req, byToken);
+      if (refused) return refused;
+      this.deleteMessage(message);
+      run.followups.splice(run.followups.indexOf(message), 1);
+      run.emit("change");
+      return respond.noContent();
+    });
 
-    rest.route("POST", "/webhooks/:appId/:token", (req) => {
-      const run = runFor(req);
+    tokenRoute("POST", "", (req, run) => {
       if (!run || run.state === "pending") return respond.unknownWebhook();
       // Discord's docs (discord-api-docs, Create Followup Message): right after a
       // DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE, a followup edits the loading message instead of

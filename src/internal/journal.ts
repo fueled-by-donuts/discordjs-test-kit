@@ -7,6 +7,7 @@ import {
   type APIChannel,
   type APIMessage,
 } from "discord-api-types/v10";
+import { now } from "./clock.js";
 import { isNesting } from "./command-rules.js";
 import {
   buttonLabel,
@@ -17,14 +18,13 @@ import {
   type DiscordMock,
 } from "./mock.js";
 import type { LoggedRequest } from "./rest.js";
-import { wall } from "./runnable-clock.js";
 
 /** How many lines a failed test prints. A flow of one action or two takes 10 to 30. */
 const MAX_LINES = 100;
 const MAX_WIDTH = 220;
 
 interface Line {
-  /** On the wall clock. */
+  /** On the bot's clock, which a skip moves. */
   at: number;
   who: string;
   /** What's known when it happens. Names are looked up then: a deleted channel has none later. */
@@ -38,7 +38,7 @@ interface Line {
 export class Journal {
   private lines: Line[] = [];
   private dropped = 0;
-  private readonly startedAt = wall.now();
+  private readonly startedAt = now();
   /** What each interaction is, by its id and its token: `alice's /ping`. */
   private readonly interactions = new Map<string, string>();
   /** Every webhook token so far: a deleted webhook's may still be printed. */
@@ -61,7 +61,9 @@ export class Journal {
     } catch {
       what = request ? `${request.method} ${request.path}` : "(unreadable)";
     }
-    this.lines.push({ at: wall.now(), who, what, ...more });
+    // The skipped time is taken back when the test ends, while the bot may still be sending.
+    const at = Math.max(now(), this.lines.at(-1)?.at ?? 0);
+    this.lines.push({ at, who, what, ...more });
     // Trimmed in batches: shift() on every line would move the whole list each time.
     if (this.lines.length < MAX_LINES * 2) return;
     this.dropped += MAX_LINES;
@@ -100,7 +102,7 @@ export class Journal {
   }
 
   /**
-   * The last request Discord refused, with its answer: after `since` on the wall clock, or after the
+   * The last request Discord refused, with its answer: after `since` on the bot's clock, or after the
    * test's latest action.
    */
   lastRefusal(since?: number): string | undefined {
@@ -125,11 +127,18 @@ export class Journal {
     const lines = this.lines.slice(-MAX_LINES);
     const left = this.dropped + this.lines.length - lines.length;
     const width = Math.max(...lines.map((line) => line.who.length));
+    const seconds = (line: Line) =>
+      ((line.at - this.startedAt) / 1000).toFixed(3);
+    // A day skipped is 86400.000. The last line has the longest.
+    const digits = Math.max(
+      7,
+      ...lines.slice(-1).map((l) => seconds(l).length),
+    );
     return [
       "discordjs-test-kit: what happened in this test, in seconds since createDiscord()",
       ...(left ? [`  … ${left} earlier lines left out`] : []),
       ...lines.map((line) => {
-        const at = ((line.at - this.startedAt) / 1000).toFixed(3).padStart(7);
+        const at = seconds(line).padStart(digits);
         const whole = this.safe(written(line)).replaceAll(/\s*\n\s*/g, " ⏎ ");
         return `${at}  ${line.who.padEnd(width)}  ${cut(whole, MAX_WIDTH)}`;
       }),

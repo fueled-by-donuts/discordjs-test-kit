@@ -19,9 +19,10 @@ export const commands = [
   target("ban"),
   target("kick"),
   new SlashCommandBuilder().setName("rules").setDescription("Post the rules"),
+  new SlashCommandBuilder().setName("close").setDescription("Close in an hour"),
 ].map((command) => command.toJSON());
 
-/** Says what it lacks for /ban, stays silent for /kick, and crashes after /rules. */
+/** Says what it lacks for /ban, stays silent for /kick, and crashes after /rules and /close. */
 export function createBot(clientOptions: Partial<ClientOptions>) {
   const client = new Client({
     intents: [GatewayIntentBits.Guilds],
@@ -35,6 +36,11 @@ export function createBot(clientOptions: Partial<ClientOptions>) {
     if (interaction.commandName === "rules") {
       await interaction.reply("Here they are:");
       await interaction.channel!.send({ embeds: [{ title: "Be kind" }] });
+      return;
+    }
+    if (interaction.commandName === "close") {
+      await interaction.reply("Closing in an hour.");
+      setTimeout(() => interaction.channel!.delete(), 3_600_000);
       return;
     }
     const member = interaction.options.getMember("member")!;

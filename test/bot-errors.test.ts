@@ -6,6 +6,7 @@ import { runInner } from "./fixtures/run-inner.js";
 
 afterEach(() => void vi.restoreAllMocks());
 
+const PRESENCE = { since: null, activities: [], status: "idle", afk: false };
 const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
 
 it("fails a test whose bot crashed, naming the error and its line", async () => {
@@ -155,6 +156,61 @@ it("lets a bot's timer outlive its connection", async () => {
 
   // Assert: the test passes
   expect(log).toHaveBeenCalledWith(new RangeError("Shard 0 not found"));
+});
+
+let presence: ReturnType<typeof setInterval>;
+it("lets a presence timer outlive its connection through a skip", async () => {
+  // Arrange
+  const log = quiet();
+  const { discord, client, alice, general } = await boot((message) => {
+    const { _ws: gateway } = message.client.ws as unknown as {
+      _ws: { send(shard: number, payload: object): Promise<void> };
+    };
+    presence = setInterval(
+      () =>
+        gateway.send(0, { op: 3, d: PRESENCE }).catch((e) => console.error(e)),
+      30,
+    );
+  });
+  alice.post(general, { content: "hello" });
+  await discord.waitForIdle();
+  await client.destroy();
+
+  // Act
+  await discord.skipTime(300);
+
+  // Assert: the test passes
+  expect(log).toHaveBeenCalledWith(new RangeError("Shard 0 not found"));
+});
+it("doesn't fail for that timer in the next test, nor skip its time", async () => {
+  // Arrange
+  const log = quiet();
+  const { discord } = await boot(() => {});
+  await vi.waitFor(() => expect(log).toHaveBeenCalled());
+  log.mockClear();
+
+  // Act
+  await discord.skipTime(3_600_000);
+
+  // Assert: it fired at its own pace, not the 120,000 times that fit in an hour
+  clearInterval(presence);
+  expect(log.mock.calls.length).toBeLessThan(1_000);
+});
+
+it("hands the test an error a timer of the bot's had while time was skipped", async () => {
+  // Arrange
+  quiet();
+  const { discord, alice, general } = await boot(() => {
+    setTimeout(() => console.error(new TypeError("too late")), 3_600_000);
+  });
+  alice.post(general, { content: "hello" });
+
+  // Act
+  await discord.skipTime(3_600_000);
+
+  // Assert
+  const error = await discord.waitForBotError("too late");
+  expect(error.message).toBe("too late");
 });
 
 it("fails on a refusal nobody caught, and hands the test the bot's own error", async () => {

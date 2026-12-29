@@ -3,6 +3,7 @@
  * collector the bot starts after a little work of its own hears the click. Lowering it speeds up a
  * test that clicks many times, and fails a bot whose work doesn't fit in it.
  */
+import { Server } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   ActionRowBuilder,
@@ -13,7 +14,7 @@ import {
   GatewayIntentBits,
   SlashCommandBuilder,
 } from "discord.js";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { createDiscord, type DiscordOptions } from "../src/index.js";
 import { commands as panelCommands, createBot } from "./fixtures/bot.js";
 
@@ -159,4 +160,66 @@ it("runs a command once the bot has finished the work it left running after its 
 
   // Assert
   expect(reply.content).toBe("rerolled");
+});
+
+/** Makes what the bot sends arrive 300ms later, three times the quiet spell. */
+function slowRequests() {
+  const emit = Server.prototype.emit as (
+    this: Server,
+    ...args: unknown[]
+  ) => boolean;
+  const late = vi.spyOn(Server.prototype, "emit").mockImplementation(function (
+    this: Server,
+    ...args: unknown[]
+  ) {
+    if (args[0] !== "request") return emit.apply(this, args);
+    setTimeout(() => emit.apply(this, args), 300);
+    return true;
+  } as never);
+  onTestFinished(() => late.mockRestore());
+}
+
+it("waits for a request that is slow to reach Discord, as on a busy machine", async () => {
+  // Arrange
+  const { owner, dashboard } = await openDashboard(undefined, 0);
+  slowRequests();
+
+  // Act
+  const after = await owner.click(dashboard, "Toggle");
+
+  // Assert
+  expect(after.content).toBe("Welcome messages: on");
+});
+
+it("waits for a file that is slow to download", async () => {
+  // Arrange
+  const discord = await createDiscord();
+  const server = discord.guild("SIN");
+  const general = discord.textChannel(server, "general");
+  const client = new Client({
+    intents: [
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.MessageContent,
+    ],
+    ...discord.clientOptions,
+  });
+  let downloaded: string | undefined;
+  client.on(Events.MessageCreate, async (message) => {
+    const file = await fetch(message.attachments.first()!.url);
+    downloaded = await file.text();
+  });
+  await discord.start(client);
+  slowRequests();
+
+  // Act
+  discord.member(server, "Alice").post(general, {
+    files: [
+      { name: "a.txt", data: Buffer.from("notes"), contentType: "text/plain" },
+    ],
+  });
+  await discord.waitForIdle();
+
+  // Assert
+  expect(downloaded).toBe("notes");
 });

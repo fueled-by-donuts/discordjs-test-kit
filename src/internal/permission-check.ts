@@ -38,8 +38,11 @@ export function runningCheck() {
 export const writeRecord = (folder: string, record: TestRecord) =>
   writeFileSync(join(folder, `${randomUUID()}.json`), JSON.stringify(record));
 
+/** By test, so the report reads the same each time: the files have random names. */
 export const readRecords = (folder: string) =>
-  readdirSync(folder).map(
-    (file) =>
-      JSON.parse(readFileSync(join(folder, file), "utf8")) as TestRecord,
-  );
+  readdirSync(folder)
+    .map(
+      (file) =>
+        JSON.parse(readFileSync(join(folder, file), "utf8")) as TestRecord,
+    )
+    .sort((a, b) => a.test.localeCompare(b.test));

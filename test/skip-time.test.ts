@@ -1,7 +1,7 @@
 /**
  * A menu whose collector times out. discord.js runs a collector's `time` on the `setTimeout` it
  * took from `node:timers` when it loaded (Collector.js), so faked timers can't reach it;
- * `skipTime` ends the collector instead, as its timer would.
+ * `skipTime` does.
  */
 import {
   ActionRowBuilder,

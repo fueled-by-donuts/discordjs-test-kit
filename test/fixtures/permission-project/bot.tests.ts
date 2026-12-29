@@ -33,3 +33,14 @@ it("posts the rules", async () => {
   await alice.runCommand(general, "rules");
   await discord.waitForMessage(general, "Be kind");
 });
+
+it("closes the channel an hour later, then kicks", async () => {
+  const { discord, server, general, owner, alice } = await boot(
+    Permission.ManageChannels | Permission.KickMembers,
+  );
+  const lobby = discord.textChannel(server, "lobby");
+  await alice.runCommand(general, "close");
+  await discord.skipTime(3_600_000);
+  const reply = await owner.runCommand(lobby, "kick", { member: alice });
+  expect(reply.content).toBe("Kicked.");
+});

@@ -53,12 +53,19 @@ it.concurrent("reports what a bot does badly without each permission", async () 
   });
 
   // Assert
-  expect(stderr).toContain("4 tests, 9 permissions to take away");
+  expect(stderr).toContain("5 tests, 10 permissions to take away");
   const refusedPost = (permission: string, error: string, message: string) => [
     `Without ${permission}:`,
-    `  the bot crashed: DiscordAPIError[${error}]: ${message} (bot.ts:37:7)`,
+    `  the bot crashed: DiscordAPIError[${error}]: ${message} (bot.ts:38:7)`,
     `    after POST /channels/#general/messages "Be kind" → 403 ${error} ${message}`,
     "    in bot.test.ts > posts the rules",
+    "",
+  ];
+  // A timer's crash, an hour after the last action
+  const refusedDelete = (error: string, message: string) => [
+    `  the bot crashed: DiscordAPIError[${error}]: ${message}`,
+    `    after DELETE /channels/#general → 403 ${error} ${message}`,
+    "    in bot.test.ts > closes the channel an hour later, then kicks",
     "",
   ];
   // What a dead process leaves unsaid isn't "fine"
@@ -71,16 +78,21 @@ it.concurrent("reports what a bot does badly without each permission", async () 
     "Without Kick Members:",
     `  My Server-owner's /kick got no answer: the bot didn't answer within 3s, so Discord shows the user "The application did not respond"`,
     "    after DELETE /guilds/My Server/members/alice → 403 50013 Missing Permissions",
+    "    in bot.test.ts > closes the channel an hour later, then kicks",
     "    in bot.test.ts > moderation > kicks",
     "",
-    ...refusedPost("View Channel", "50001", "Missing Access"),
+    "Without Manage Channels:",
+    ...refusedDelete("50013", "Missing Permissions"),
+    "Without View Channel:",
+    ...refusedDelete("50001", "Missing Access").slice(0, -1),
+    ...refusedPost("View Channel", "50001", "Missing Access").slice(1),
     ...refusedPost("Send Messages", "50013", "Missing Permissions"),
     ...refusedPost("Embed Links", "50013", "Missing Permissions"),
     ...unchecked("View Channel"),
     ...unchecked("Send Messages"),
     // /ban says what it needs, so it's fine
     "Fine without: Ban Members, Read Message History, Connect, Speak, Send Messages In Threads.",
-    "Found 4 problems. A bot that tells the member what it lacks has none.",
+    "Found 6 problems. A bot that tells the member what it lacks has none.",
   ]);
   expect(code).toBe(1);
 }, 180_000);

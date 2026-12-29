@@ -13,7 +13,7 @@ function logOf(output: string, test: string) {
     .split("\n\n")[0]!
     .split("\n")
     .slice(2)
-    .map((line) => line.replace(/^ +\d+\.\d{3} +(\S+) +/, "$1: "));
+    .map((line) => line.replace(/^ *\d+\.\d{3} +(\S+) +/, "$1: "));
 }
 
 it("prints what happened once, for a test that failed", async () => {
@@ -81,8 +81,33 @@ it("prints what happened once, for a test that failed", async () => {
     'event: messageCreate "post 229" from alice in #general',
   );
 
-  // Five logs: none for a test that passed or said it would fail
-  expect(output.split(TITLE)).toHaveLength(6);
+  // Skipped time counts, and what a timer did has the time it was due
+  const timers = "fails on crashes in timers, an hour and two after its start";
+  expect(errors[timers]).toEqual([
+    expect.stringContaining("TypeError: no next reminder"),
+    expect.stringContaining("RangeError: no reminder left"),
+  ]);
+  const steps = logOf(output, timers);
+  const skipped = steps.indexOf("discord: skipTime(14400000)");
+  expect(steps.slice(skipped + 1)).toEqual([
+    'bot: POST /channels/#general/messages "Reminder" → 200',
+    'event: messageCreate "Reminder" from bot in #general',
+    expect.stringMatching(/^crash: TypeError: no next reminder \(/),
+    expect.stringMatching(/^crash: RangeError: no reminder left \(/),
+    'bot: POST /channels/#general/messages "Still here" → 200',
+    'event: messageCreate "Still here" from bot in #general',
+    'alice: post(#general, { content: "thanks" })',
+    'event: messageCreate "thanks" from alice in #general',
+  ]);
+  const hours = output
+    .split(`${timers}\n${TITLE}\n`)[1]!
+    .split("\n\n")[0]!
+    .split("\n")
+    .map((line) => Math.floor(Number.parseFloat(line) / 3600));
+  expect(hours.slice(skipped)).toEqual([0, 1, 1, 1, 2, 3, 3, 4, 4]);
+
+  // Six logs: none for a test that passed or said it would fail
+  expect(output.split(TITLE)).toHaveLength(7);
   expect(errors["fails as it says it does"]).toEqual([]);
   expect(errors["passes"]).toEqual([]);
 }, 30_000);

@@ -73,3 +73,21 @@ it.fails("fails as it says it does", async () => {
 it("passes", async () => {
   await boot(() => {});
 });
+
+it("fails on crashes in timers, an hour and two after its start", async () => {
+  const { alice, general, discord } = await boot((message) => {
+    if (message.content !== "remind me") return;
+    setTimeout(async () => {
+      await message.channel.send("Reminder");
+      throw new TypeError("no next reminder");
+    }, 3_600_000);
+    setTimeout(() => {
+      throw new RangeError("no reminder left");
+    }, 7_200_000);
+    setTimeout(() => void message.channel.send("Still here"), 10_800_000);
+  });
+  alice.post(general, { content: "remind me" });
+  await discord.skipTime(4 * 3_600_000);
+  alice.post(general, { content: "thanks" });
+  await discord.waitForIdle();
+});

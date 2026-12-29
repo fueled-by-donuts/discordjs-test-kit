@@ -1,7 +1,7 @@
 /**
  * Time the process could run, for the kit's own heuristics: the quiet spell before a click, how
  * long a run waits on a busy bot, how long a find waits. Discord's own deadlines (the interaction's
- * 3 seconds) stay on the wall clock, `wall` below: a starved bot is late on Discord too, and a
+ * 3 seconds) stay on wall time, `wall` below and what the test skipped (clock.ts): a starved bot is late on Discord too, and a
  * runnable deadline would pass a bot slower than Discord allows.
  *
  * The bot and the kit share one process. When the OS starves it (a loaded CI runner, a laptop

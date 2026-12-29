@@ -1,5 +1,6 @@
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import * as tls from "node:tls";
+import { wall } from "./runnable-clock.js";
 
 // @discordjs/voice connects to `wss://${endpoint}` (VoiceConnection.createWebSocket) and bots
 // download attachments from `https://` urls, some with node:https, which refuses any other. So those
@@ -53,7 +54,8 @@ export function selfSignedCertificate() {
       ),
     ),
   );
-  const now = Date.now();
+  // The wall's, which OpenSSL checks it by: a test may have moved `Date`.
+  const now = performance.timeOrigin + wall.now();
   const tbs = sequence(
     der(0xa0, der(0x02, Buffer.from([2]))), // v3
     der(0x02, serial),

@@ -10,6 +10,8 @@ import {
   GatewayIntentBits,
   ShardClientUtil,
   ShardingManager,
+  Status,
+  type TextChannel,
 } from "discord.js";
 import {
   afterEach,
@@ -471,4 +473,45 @@ describe("setting it up wrong", () => {
       expect(manager.shards.size).toBe(0);
     });
   });
+});
+
+it("moves the timers of a bot on two shards together, and keeps both connected", async () => {
+  // Arrange: a loop per server, and one that sets the presence on every shard
+  const { discord, client, first, second, firstChannel, secondChannel } =
+    await twoShards();
+  const order: string[] = [];
+  const loops = [...client.guilds.cache.values()].flatMap((guild, i) =>
+    setInterval(
+      async () => {
+        order.push(`${guild.name} on shard ${guild.shardId}`);
+        const { id } = guild.id === first.id ? firstChannel : secondChannel;
+        await (guild.channels.cache.get(id) as TextChannel).send("tick");
+      },
+      (i + 2) * 600_000,
+    ),
+  );
+  loops.push(setInterval(() => client.user!.setPresence({}), 60_000));
+  onTestFinished(() => loops.forEach(clearInterval));
+
+  // Act
+  await discord.skipTime(3_600_000);
+
+  // Assert: every 20 minutes on one, every 30 on the other
+  const [one, other] = [...client.guilds.cache.values()].map(
+    (guild) => `${guild.name} on shard ${guild.shardId}`,
+  );
+  expect(new Set([one, other])).toEqual(
+    new Set(["First on shard 0", "Second on shard 1"]),
+  );
+  expect(order.slice(0, 3)).toEqual([one, other, one]);
+  expect(order).toHaveLength(5);
+  const ticks = [firstChannel, secondChannel].map(
+    (channel) => discord.messages(channel).length,
+  );
+  expect(ticks.sort()).toEqual([2, 3]);
+  expect([...client.ws.shards.values()].map((shard) => shard.status)).toEqual([
+    Status.Ready,
+    Status.Ready,
+  ]);
+  expect(client.guilds.cache.has(second.id)).toBe(true);
 });

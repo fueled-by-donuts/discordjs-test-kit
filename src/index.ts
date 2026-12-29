@@ -19,7 +19,7 @@ import {
   errorLine,
   errorText,
 } from "./internal/bot-errors.js";
-import { hookCollectors, skip } from "./internal/clock.js";
+import { resetClock, startClock } from "./internal/clock.js";
 import { setCommandPermissions } from "./internal/command-permissions.js";
 import {
   deleteExpression,
@@ -703,6 +703,7 @@ class Discord {
     private readonly quietTimeMs: number,
     private readonly failOnBotErrors: boolean,
   ) {
+    startClock();
     this.botErrors = new BotErrors((found) => {
       const crash = crashLine(found);
       this.crashes.push({
@@ -971,7 +972,6 @@ class Discord {
     });
     this.client = client;
     this.markAction();
-    hookCollectors(client);
     this.botErrors.watchClient(client);
     if (options.appOwner) this.mock.developerId = options.appOwner.id;
     if (options.permissions !== undefined)
@@ -1195,22 +1195,34 @@ class Discord {
   }
 
   /**
-   * Time passes for the bot's collectors: every collector whose `time` or `idle` runs out within
-   * `ms` ends now, as it would then. Waits for the bot to go quiet before and after, for
-   * 100ms or `quietTimeMs`, whichever is longer. The bot's own `setTimeout` calls don't fire.
+   * Time passes for the bot: `Date` moves `ms` forward, and what the bot set to happen in that time happens,
+   * in order. That's `setTimeout`, `setInterval` and `node:timers/promises`, job schedulers such as node-cron,
+   * and collectors, which end with `time` or `idle`. Each one reads the time it was due, and what it sends to
+   * Discord lands before the next. A timer that isn't due yet has `ms` less to wait.
+   *
+   * Waits for the bot to go quiet before and after, for 100ms or `quietTimeMs`, whichever is longer. `Date`
+   * is back to normal when the test ends. An interaction is over after 15 minutes, as on Discord: skip
+   * past that, and the bot can't edit its reply any more.
+   *
+   * One skip fires 100,000 timers at most, then throws: about a day of a loop that runs every second. The clock is the whole process's, so don't use it in `test.concurrent`.
+   *
+   * These keep real time: the timers of database drivers, HTTP clients and discord.js itself, those set
+   * before the test file imports the kit or by an earlier test, those `vi.useFakeTimers` replaced, and
+   * `performance.now()`.
    * @example await discord.skipTime(60_000); expect(menu.content).toBe("Timed out.");
+   * @example await discord.skipTime(24 * 60 * 60_000); await discord.waitForDM(alice, "Your reminder");
    */
   async skipTime(ms: number): Promise<void> {
     this.log("skipTime", ms);
-    // The bot may still be setting its timers after its reply, as a collector starts after it. One
-    // that starts later is never ended.
+    if (!Number.isFinite(ms) || ms < 0)
+      throw new Error(
+        `discordjs-test-kit: skipTime takes a number of milliseconds, 0 or more, not ${String(ms)}`,
+      );
     const quietMs = Math.max(this.quietTimeMs, 100);
+    // The bot may still be setting its timers after its reply, as a collector starts after it.
     await this.mock.waitForIdle({ quietMs });
     this.markAction();
-    if (!skip(ms)) return;
-    // The bot has yet to send what it answers a timeout with, so the quiet spell counts from here.
-    this.mock.activity.emit("change");
-    await this.mock.waitForIdle({ quietMs });
+    await this.mock.skipTime(ms, quietMs);
   }
 
   /** Discord archives `thread` for inactivity: it moves from the active list to the archived one. */
@@ -1619,6 +1631,7 @@ class Discord {
         .waitForIdle({ quietMs: LAST_REQUESTS_MS, timeoutMs: 500 })
         .catch(() => {});
     this.botErrors.stop();
+    resetClock();
     const failures = this.failOnBotErrors
       ? this.botErrors.unexpected().map(crashed)
       : [];
