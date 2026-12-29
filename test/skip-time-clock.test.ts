@@ -383,12 +383,14 @@ it("refuses an edit of a reply once its interaction's 15 minutes are over", asyn
 
   // Act
   await discord.skipTime(MINUTE);
-  const edit = interaction.editReply("Timed out");
-  const followUp = interaction.followUp("Timed out");
+  const refusals = await Promise.allSettled([
+    interaction.editReply("Timed out"),
+    interaction.followUp("Timed out"),
+  ]);
 
   // Assert
-  await expect(edit).rejects.toMatchObject({ code: 50027, status: 401 });
-  await expect(followUp).rejects.toMatchObject({ code: 50027 });
+  const refused = { reason: { code: 50027, status: 401 } };
+  expect(refusals).toMatchObject([refused, refused]);
   expect(reply.content).toBe("Still here");
 });
 
