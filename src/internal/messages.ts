@@ -8,6 +8,7 @@ import {
   type APIMessage,
   type RESTPostAPIChannelMessagesBulkDeleteJSONBody,
 } from "discord-api-types/v10";
+import { isVoice } from "./access.js";
 import { reasonOf, recordAudit } from "./audit.js";
 import { emojiKey, reactionEmoji } from "./emojis.js";
 import { formError } from "./limits.js";
@@ -114,15 +115,19 @@ export function registerMessageRoutes(
     }),
   );
 
-  // List Pinned Messages (deprecated; discord.js's fetchPinned still calls it): up to 50 messages.
+  // List Pinned Messages (deprecated; discord.js's fetchPinned still calls it): up to 50 messages. The
+  // test guild answered 200 without READ_MESSAGE_HISTORY (2026-12-29); that it leaves the pins out, as
+  // above, is inferred, not checked.
   rest.route(
     "GET",
     "/channels/:channelId/pins",
     authed((req) => {
       const channel = state.channels.get(req.params.channelId!);
       if (!channel) return respond.unknownChannel();
-      const denied = mock.checkBotPerms(channel, Permission.ReadMessageHistory);
+      const denied = mock.checkBotPerms(channel, 0n);
       if (denied) return denied;
+      if (mock.checkBotPerms(channel, Permission.ReadMessageHistory))
+        return respond.json([]);
       return respond.json(
         pinsIn(channel)
           .slice(0, 50)
@@ -135,8 +140,27 @@ export function registerMessageRoutes(
   // (discord-api-docs change-log). 204, fires CHANNEL_PINS_UPDATE, and MESSAGE_UPDATE with the
   // message's new `pinned` (contract run 48617148198). Pinning a pinned message,
   // or unpinning one that isn't, is answered 204 without an event (inferred, not checked).
+  // The test guild also asked for READ_MESSAGE_HISTORY, and took no pin in a voice channel's chat, with
+  // PIN_MESSAGES or without (2026-12-29). A stage's did the same in the answers Discord gave
+  // github.com/SilentHacks/simcord (2026-11-06). Which of the two comes first is inferred, not checked.
+  const pinTarget = (req: RestRequest) => {
+    const channel = state.channels.get(req.params.channelId!);
+    if (
+      channel &&
+      isVoice(channel) &&
+      !mock.checkBotPerms(channel, Permission.ReadMessageHistory)
+    )
+      return {
+        refused: respond.error(
+          400,
+          50019,
+          "This message cannot be pinned in this channel",
+        ),
+      };
+    return target(req, Permission.PinMessages | Permission.ReadMessageHistory);
+  };
   const pin = authed((req) => {
-    const { refused, channel, message } = target(req, Permission.PinMessages);
+    const { refused, channel, message } = pinTarget(req);
     if (refused) return refused;
     const archived = archivedAnswer(channel);
     if (archived) return archived;
@@ -159,7 +183,7 @@ export function registerMessageRoutes(
     return respond.noContent();
   });
   const unpin = authed((req) => {
-    const { refused, channel, message } = target(req, Permission.PinMessages);
+    const { refused, channel, message } = pinTarget(req);
     if (refused) return refused;
     const archived = archivedAnswer(channel);
     if (archived) return archived;
@@ -267,9 +291,6 @@ export function registerMessageRoutes(
     "GET",
     "/channels/:channelId/messages/:messageId/reactions/:emoji",
     authed((req) => {
-      const channel = state.channels.get(req.params.channelId!);
-      if (channel && mock.checkBotPerms(channel, Permission.ReadMessageHistory))
-        return respond.missingAccess();
       const { refused, message } = target(req, Permission.ReadMessageHistory);
       if (refused) return refused;
       const emoji = reactionEmoji(state, message, req.params.emoji!);

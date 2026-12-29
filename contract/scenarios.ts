@@ -179,7 +179,8 @@ export async function runScenarios(
       );
       // The invite has no Manage Threads or Pin Messages.
       out.deleteThread = await call("DELETE", `/channels/${messageId}`);
-      // Is creating a thread enough to delete it? Deny Manage Channels on the parent and try.
+      // Creating an empty thread is enough to delete it, with Manage Channels denied on the parent too.
+      // refusal-scenarios.ts deletes those that aren't empty.
       const second = await call("POST", `/channels/${channelId}/messages`, {
         content: "second thread",
       });

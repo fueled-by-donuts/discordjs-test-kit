@@ -12,7 +12,12 @@ import {
   type RESTPostAPIChannelMessagesThreadsJSONBody,
   type RESTPostAPIChannelThreadsJSONBody,
 } from "discord-api-types/v10";
-import { threadDurationError, threadNameError } from "./limits.js";
+import {
+  formError,
+  threadDurationError,
+  threadNameError,
+  tooLong,
+} from "./limits.js";
 import { newMessage } from "./message-body.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, Permission } from "./payloads.js";
@@ -249,7 +254,8 @@ export function registerThreadRoutes(
   // docs (Modify Channel, thread): name/archived/auto_archive_duration need MANAGE_THREADS or being
   // the creator; rate_limit_per_user needs MANAGE_THREADS; "Requires the thread to have
   // archived set to false or be set to false in the request"; a locked thread only unarchives with
-  // MANAGE_THREADS (topics/threads). Fires THREAD_UPDATE.
+  // MANAGE_THREADS (topics/threads). Fires THREAD_UPDATE. An empty or blank name leaves the thread the one
+  // it has, unlike for a new thread (test guild, 2026-12-29).
   rest.route(
     "PATCH",
     "/channels/:channelId",
@@ -274,8 +280,10 @@ export function registerThreadRoutes(
       const meta = thread.thread_metadata!;
       if (meta.archived && body.archived !== false) return archivedThread();
       const forum = state.requireChannel(thread.parent_id!);
+      const blank = typeof body.name === "string" && !body.name.trim();
+      const name = blank ? undefined : body.name;
       const badField =
-        threadNameError(body.name) ??
+        formError(tooLong(["name"], name, 100)) ??
         threadDurationError(body.auto_archive_duration);
       if (badField) return badField;
       const slowmode = body.rate_limit_per_user ?? 0;
@@ -299,7 +307,7 @@ export function registerThreadRoutes(
           slowmode !== (thread.rate_limit_per_user ?? 0)) ||
         flags !== (thread.flags ?? 0);
       const edits =
-        ("name" in body && body.name !== thread.name) ||
+        (name !== undefined && name !== thread.name) ||
         (body.archived === true && !meta.archived) ||
         ("auto_archive_duration" in body &&
           body.auto_archive_duration !== meta.auto_archive_duration) ||
@@ -342,10 +350,8 @@ export function registerThreadRoutes(
         if (badTags) return badTags;
         thread.applied_tags = body.applied_tags as string[];
       }
-      const renamed =
-        typeof body.name === "string" && body.name !== thread.name;
+      const renamed = typeof name === "string" && name !== thread.name;
       if (renamed) {
-        const name = body.name as string;
         thread.name = name;
         writeSystemMessage(mock, thread, {
           type: MessageType.ChannelNameChange,
@@ -467,10 +473,9 @@ export function registerThreadRoutes(
   // permission (CREATE_PUBLIC_THREADS is ignored)"; a PUBLIC_THREAD whose first message is
   // `message`, answered with the thread and that message nested. Fires THREAD_CREATE and the
   // message's MESSAGE_CREATE. The 201, and the 40067 where the forum requires a tag, are what the
-  // test guild answered on 2026-12-26.
+  // test guild answered on 2026-12-26; so is the 50001 without SEND_MESSAGES, on 2026-12-29.
   function startForumPost(req: RestRequest, forum: APIChannel) {
-    const denied = refuse(forum, Permission.SendMessages);
-    if (denied) return denied;
+    if (refuse(forum, Permission.SendMessages)) return respond.missingAccess();
     const body = (req.body ?? {}) as Record<string, unknown>;
     const badField =
       threadNameError(body.name ?? "") ??

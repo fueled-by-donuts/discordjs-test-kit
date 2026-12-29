@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+### May fail tests that passed
+
+Discord refuses these, so the kit does too:
+
+- A nickname over 32 characters.
+- Deleting a thread the bot started while a message is in it, the notice of a new name included, without Manage Threads (50013). A forum post's first message doesn't count. Manage Channels isn't enough, for anyone's thread.
+- Pinning in the chat of a voice or stage channel (50019).
+- Pinning or publishing a message without Read Message History (50001).
+
+And these get another refusal than before:
+
+- Without Read Message History, fetching a message is Missing Access (50001), not 50013. So is publishing or posting in a forum without Send Messages.
+- A message sent to a category or a forum is refused with 50008. It used to crash the kit.
+- A nickname that's too long or a timeout over 28 days is refused as such (50035) even when the bot lacks the permission.
+
+### Added
+
+- The bot can create an announcement channel, in a Community server.
+
+### Fixed
+
+- A bot can react without Read Message History.
+- Renaming a thread to an empty name is accepted and keeps the name it has. The kit refused it.
+- `fetchPinned()` without Read Message History returns nothing. The kit refused it.
+- A thread's `messageCount` goes down when a message in it is deleted.
+
 ## 0.10.0
 
 What a bot sends is checked as Discord checks it. The kit's answers to more than 250 messages and commands were compared with a real Discord server's. Twenty-four more open-source bots were run on it to find what was missing.

@@ -22,9 +22,9 @@ const sumDenied = (overwrites: Overwrite[]) =>
   overwrites.reduce((sum, { deny }) => sum + Number(deny), 0);
 
 type Overwrite = { id: string; type: number; allow: string; deny: string };
-const idOf = ({ body }: Observation) => (body as { id: string }).id;
+export const idOf = ({ body }: Observation) => (body as { id: string }).id;
 const embed = { flags: QUIET, embeds: [{ title: "contract" }] };
-const text = { flags: QUIET, content: "contract" };
+export const text = { flags: QUIET, content: "contract" };
 
 /**
  * What a bot can do as a channel's permissions change under it: a channel it stops and starts seeing,

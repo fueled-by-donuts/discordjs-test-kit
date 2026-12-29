@@ -462,7 +462,8 @@ export function registerWebhookRoutes(
   // #message-reference-object). A second crosspost is 40033 (RESTJSONErrorCodes
   // ThisMessageWasAlreadyCrossposted); a channel that isn't an announcement channel is 50024 as
   // above. The copy's author being the follower webhook named after the source is inferred, and so
-  // are its files, stickers and components being the original's.
+  // are its files, stickers and components being the original's. Without SEND_MESSAGES or
+  // READ_MESSAGE_HISTORY it's 50001, before the channel's type counts (test guild, 2026-12-29).
   rest.route(
     "POST",
     "/channels/:channelId/messages/:messageId/crosspost",
@@ -473,17 +474,22 @@ export function registerWebhookRoutes(
         .get(channel.id)
         ?.find((m) => m.id === req.params.messageId);
       if (!message) return respond.unknownMessage();
+      if (
+        mock.checkBotPerms(
+          channel,
+          Permission.SendMessages | Permission.ReadMessageHistory,
+        )
+      )
+        return respond.missingAccess();
       if (channel.type !== ChannelType.GuildAnnouncement)
         return respond.error(
           400,
           50024,
           "Cannot execute action on this channel type",
         );
-      const denied = mock.checkBotPerms(
-        channel,
-        Permission.SendMessages |
-          (message.author.id === bot ? 0n : Permission.ManageMessages),
-      );
+      const denied =
+        message.author.id !== bot &&
+        mock.checkBotPerms(channel, Permission.ManageMessages);
       if (denied) return denied;
       if ((message.flags ?? 0) & MessageFlags.Crossposted)
         return respond.error(

@@ -28,6 +28,7 @@ import {
   type APISoundboardSound,
   type APISticker,
   type APIStickerItem,
+  type APIThreadChannel,
   type APIUser,
   type APIVoiceState,
   MessageType,
@@ -904,20 +905,10 @@ export class DiscordState extends EventEmitter<{
         : {}),
     };
     this.messages.get(channel.id)!.push(message);
-    // docs.discord.food/topics/threads: message_count and total_message_sent count MESSAGE_CREATEs,
-    // though not a forum post's first message, which has the thread's id (contract run 52033176819),
-    // nor the one that points at the message a thread started from (contract run 52179681023).
-    if (
-      "thread_metadata" in channel &&
-      message.id !== channel.id &&
-      message.type !== MessageType.ThreadStarterMessage
-    ) {
-      const counts = channel as {
-        message_count?: number;
-        total_message_sent?: number;
-      };
-      counts.message_count = (counts.message_count ?? 0) + 1;
-      counts.total_message_sent = (counts.total_message_sent ?? 0) + 1;
+    const thread = this.countingThread(message);
+    if (thread) {
+      thread.message_count = (thread.message_count ?? 0) + 1;
+      thread.total_message_sent = (thread.total_message_sent ?? 0) + 1;
     }
     (channel as { last_message_id?: string | null }).last_message_id =
       message.id;
@@ -925,10 +916,33 @@ export class DiscordState extends EventEmitter<{
     return message;
   }
 
+  /**
+   * The thread whose message_count and total_message_sent count `message`: docs.discord.food/topics/threads
+   * counts MESSAGE_CREATEs, though not a forum post's first message, which has the thread's id (contract
+   * run 52033176819), nor the one that points at the message a thread started from (contract run
+   * 52179681023). That a private reply, which isn't in the channel's history, doesn't count either is
+   * inferred, not checked.
+   */
+  private countingThread(message: APIMessage): APIThreadChannel | undefined {
+    const channel = this.requireChannel(message.channel_id);
+    return "thread_metadata" in channel &&
+      message.id !== channel.id &&
+      message.type !== MessageType.ThreadStarterMessage &&
+      !((message.flags ?? 0) & MessageFlags.Ephemeral)
+      ? (channel as APIThreadChannel)
+      : undefined;
+  }
+
   deleteMessage(channelId: string, messageId: string) {
     const messages = this.messages.get(channelId) ?? [];
     const index = messages.findIndex((m) => m.id === messageId);
-    if (index >= 0) messages.splice(index, 1);
+    if (index >= 0) {
+      const [message] = messages.splice(index, 1);
+      // total_message_sent "will not decrement the number when a message is deleted"
+      // (resources/channel#channel-object); message_count does (test guild, 2026-12-29).
+      const thread = this.countingThread(message!);
+      if (thread) thread.message_count = (thread.message_count ?? 1) - 1;
+    }
     this.parts.delete(messageId);
   }
 

@@ -667,7 +667,7 @@ class Discord {
 
   /**
    * A server. `community: true` makes it a Community server, the only kind where a bot can create a
-   * stage channel. One with a stage from `discord.stageChannel` is a Community server already.
+   * stage or announcement channel. One with a stage from `discord.stageChannel` is a Community server already.
    * @example const server = discord.guild("SIN");
    * @example const server = discord.guild("SIN", { community: true });
    */

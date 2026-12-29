@@ -16,6 +16,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { runAccessScenarios } from "./access-scenarios.js";
 import { runAdminScenarios } from "./admin-scenarios.js";
 import { runMessageScenarios } from "./message-scenarios.js";
+import { runRefusalScenarios } from "./refusal-scenarios.js";
 import { runRoleScenarios } from "./role-scenarios.js";
 import {
   firstDispatches,
@@ -52,6 +53,7 @@ async function observe(target: Target) {
     ...(await runRoleScenarios(target)),
     ...(await runMessageScenarios(target)),
     ...(await runAccessScenarios(target)),
+    ...(await runRefusalScenarios(target)),
   };
   return { responses, dispatches: await dispatchesOf(target) };
 }
@@ -468,6 +470,41 @@ describe("scenarios against the mock", () => {
       forumSettings: 200,
       forumBadLayout: 400,
       stageOutsideCommunity: 400,
+      // refusal-scenarios.ts
+      createAnnouncementChannel: 400,
+      deletePost: 200,
+      deletePostCount: 0,
+      deleteThreadEmptied: 200,
+      deleteThreadEmptiedCount: 0,
+      deleteThreadRenamed: 403,
+      deleteThreadRenamedCount: 1,
+      deleteThreadWrittenIn: 403,
+      deleteThreadWrittenInCount: 1,
+      forumPostWithoutSend: 403,
+      nickByIdTooLong: 400,
+      nickLegacyTooLong: 400,
+      nickTooLong: 400,
+      noHistoryArchived: 403,
+      noHistoryGet: 403,
+      noHistoryPin: 403,
+      noHistoryPins: 200,
+      noHistoryPublish: 403,
+      noHistoryReact: 204,
+      noSendPublish: 403,
+      reactWithoutAddReactions: 403,
+      sendNothingToCategory: 400,
+      sendNothingToForum: 400,
+      sendToCategory: 400,
+      sendToCategoryWithoutSend: 400,
+      sendToForum: 400,
+      sendToForumWithoutSend: 400,
+      threadNameEmpty: 400,
+      threadRenameBlank: 200,
+      threadRenameEmpty: 200,
+      threadRenameEmptyKeeps: 1,
+      threadRenameEmptyNotices: 0,
+      threadRenameTooLong: 400,
+      voicePinWithoutPin: 400,
     });
     expect(responses.sendWithoutPermission!.body).toMatchObject({
       code: 50013,
@@ -698,6 +735,13 @@ describe("admin scenarios against the mock", () => {
       archivePinnedPostFlags: 0,
       reopenPostPinned: 403,
       reopenPostPinnedFlags: 0,
+      nickOwnerTooLong: 400,
+      noHistoryPin: 403,
+      noHistoryUnpin: 403,
+      othersThreadDelete: 403,
+      timeoutOwnerTooLong: 400,
+      voicePin: 400,
+      voiceUnpin: 400,
     });
   }, 20_000);
 });

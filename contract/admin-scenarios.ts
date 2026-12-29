@@ -1,3 +1,4 @@
+import { idOf, text } from "./access-scenarios.js";
 import { QUIET, reachOf, withFiles } from "./message-scenarios.js";
 import { PNG, requester, value, type Observation } from "./scenarios.js";
 import type { Target } from "./targets.js";
@@ -449,7 +450,40 @@ export async function runAdminScenarios(
     out.othersThreadDuration = await call("PATCH", theirs, {
       auto_archive_duration: 60,
     });
+    out.othersThreadDelete = await call("DELETE", theirs);
     await call("DELETE", `/channels/${forum.id}`);
+
+    // Pins this bot may make, but for the channel: one whose history it can't read, and a voice channel.
+    const pinsIn = async (made: Observation) => {
+      const id = idOf(made);
+      const sentId = idOf(await call("POST", `/channels/${id}/messages`, text));
+      const pin = `/channels/${id}/messages/pins/${sentId}`;
+      return {
+        pinned: await call("PUT", pin),
+        unpinned: await call("DELETE", pin),
+      };
+    };
+    const unread = await pinsIn(
+      await make({
+        permission_overwrites: [
+          { id: target.botId, type: 1, allow: "0", deny: "65536" },
+        ],
+      }),
+    );
+    out.noHistoryPin = unread.pinned;
+    out.noHistoryUnpin = unread.unpinned;
+    const inVoice = await pinsIn(await make({ type: 2 }));
+    out.voicePin = inVoice.pinned;
+    out.voiceUnpin = inVoice.unpinned;
+
+    // Refused either way: nobody times out or renames the owner. Which of the two comes first?
+    const owner = `${guild}/members/${ownerId}`;
+    out.timeoutOwnerTooLong = await call("PATCH", owner, {
+      communication_disabled_until: new Date(
+        Date.now() + 29 * 24 * 60 * 60 * 1000,
+      ).toISOString(),
+    });
+    out.nickOwnerTooLong = await call("PATCH", owner, { nick: "x".repeat(33) });
   } finally {
     out.deleteChannel = await call("DELETE", channel);
     await sweep();

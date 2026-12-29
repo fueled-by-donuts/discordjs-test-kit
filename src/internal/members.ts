@@ -11,7 +11,7 @@ import {
 } from "discord-api-types/v10";
 import { change, reasonOf, recordAudit } from "./audit.js";
 import { pictureFrom } from "./images.js";
-import { badLength, outOfRange, formError, tooLong } from "./limits.js";
+import { badLength, formError, outOfRange, tooLong } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, Permission } from "./payloads.js";
 import {
@@ -50,11 +50,23 @@ const roleProblems = ({ name, color }: Record<string, unknown>) => [
   ...outOfRange(["color"], color, 0, 0xffffff),
 ];
 
+const nickProblems = (nick: unknown) => tooLong(["nick"], nick, 32);
+/** "up to 28 days in the future" (Modify Guild Member, communication_disabled_until). */
+const timeoutProblems = (until: unknown) =>
+  typeof until === "string" && Date.parse(until) - Date.now() > MAX_TIMEOUT_MS
+    ? [
+        {
+          path: ["communication_disabled_until"],
+          code: "INVALID_COMMUNICATION_DISABLED_TIMESTAMP",
+          message: "Invalid communication disabled timestamp",
+        },
+      ]
+    : [];
+
 const unknownMember = () => respond.error(404, 10007, "Unknown Member");
 const unknownRole = () => respond.error(404, 10011, "Unknown Role");
 const unknownBan = () => respond.error(404, 10026, "Unknown Ban");
 const unknownGuild = () => respond.error(404, 10004, "Unknown Guild");
-// "up to 28 days in the future" (Modify Guild Member, communication_disabled_until).
 const MAX_TIMEOUT_MS = 28 * 24 * 60 * 60 * 1000;
 
 export function registerMemberRoutes(
@@ -183,8 +195,14 @@ export function registerMemberRoutes(
       // The bot's profile in the guild (Modify Current Member): a bio of up to 300 characters, though
       // docs.discord.food says 190, read as text whatever its type (test guild, 2026-12-29), and an avatar
       // and a banner, read as its account's are.
-      const badBio = formError(tooLong(["bio"], body.bio, 300));
-      if (badBio) return badBio;
+      // All before the permissions: the test guild refused a too-long nickname and timeout this way for the
+      // owner, whom no bot may change (2026-12-29).
+      const malformed = formError([
+        ...nickProblems(body.nick),
+        ...timeoutProblems(body.communication_disabled_until),
+        ...tooLong(["bio"], body.bio, 300),
+      ]);
+      if (malformed) return malformed;
 
       if ("nick" in body) {
         // Your own nickname through @me needs CHANGE_NICKNAME; through an id, even the bot's own,
@@ -211,7 +229,6 @@ export function registerMemberRoutes(
           return respond.missingPermissions();
       }
       if ("communication_disabled_until" in body) {
-        const until = body.communication_disabled_until as string | null;
         // "Will throw a 403 error if the user has the ADMINISTRATOR permission or is the owner."
         const isAdmin =
           (computePermissions(state, guild, userId) &
@@ -223,8 +240,6 @@ export function registerMemberRoutes(
           isAdmin
         )
           return respond.missingPermissions();
-        if (until && Date.parse(until) - Date.now() > MAX_TIMEOUT_MS)
-          return respond.invalidFormBody();
       }
 
       // Voice: mute needs MUTE_MEMBERS, deaf DEAFEN_MEMBERS, channel_id MOVE_MEMBERS plus CONNECT
@@ -368,6 +383,8 @@ export function registerMemberRoutes(
       const body = (req.body ?? {}) as Record<string, unknown>;
       const other = Object.keys(body).find((key) => key !== "nick");
       if (other) return rest.gap(`PATCH members/@me/nick ${other}`);
+      const malformed = formError(nickProblems(body.nick));
+      if (malformed) return malformed;
       if (!botHas(guild, Permission.ChangeNickname))
         return respond.missingPermissions();
       const nick = (body.nick as string | null | undefined) || null;

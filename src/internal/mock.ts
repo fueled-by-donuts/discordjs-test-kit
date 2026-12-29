@@ -39,6 +39,7 @@ import {
   type RESTPutAPIChannelPermissionJSONBody,
 } from "discord-api-types/v10";
 import {
+  isVoice,
   neededIn,
   opens,
   permissionsIn,
@@ -2691,9 +2692,10 @@ export class DiscordMock {
 
     // docs.discord.food/resources/channel#create-guild-channel: MANAGE_CHANNELS; "only permissions
     // you have in the guild can be allowed/denied" in permission_overwrites, and MANAGE_ROLES there
-    // "is only possible for guild administrators". Fires CHANNEL_CREATE. Text, voice, category,
-    // stage and forum channels; another type, or a param not listed here, is a Gap. A stage outside a
-    // Community server is 50024 (test guild, 2026-12-27).
+    // "is only possible for guild administrators". Fires CHANNEL_CREATE. Text, announcement, voice,
+    // category, stage and forum channels; another type, or a param not listed here, is a Gap. Outside a
+    // Community server, a stage is 50024 (test guild, 2026-12-27) and an announcement channel isn't among
+    // the types Discord takes (2026-12-29). That Community is what it takes is inferred, not checked.
     rest.route(
       "POST",
       "/guilds/:guildId/channels",
@@ -2704,6 +2706,7 @@ export class DiscordMock {
         const type = (body.type ?? ChannelType.GuildText) as ChannelType;
         const creatable = [
           ChannelType.GuildText,
+          ChannelType.GuildAnnouncement,
           ChannelType.GuildVoice,
           ChannelType.GuildCategory,
           ChannelType.GuildStageVoice,
@@ -2741,6 +2744,14 @@ export class DiscordMock {
             50024,
             "Cannot execute action on this channel type",
           );
+        if (type === ChannelType.GuildAnnouncement && !guild.community)
+          return formError([
+            {
+              path: ["type"],
+              code: "BASE_TYPE_CHOICES",
+              message: "Value must be one of {0, 2, 4, 6, 13, 14, 15, 16, 21}.",
+            },
+          ]);
         const settings =
           type === ChannelType.GuildForum
             ? forumFields(state, guild.id, body)
@@ -2775,8 +2786,12 @@ export class DiscordMock {
         if (refused) return respond.missingPermissions();
         const name = body.name as string;
         const channel =
-          type === ChannelType.GuildText
-            ? state.createTextChannel(guild.id, { name })
+          type === ChannelType.GuildText ||
+          type === ChannelType.GuildAnnouncement
+            ? state.createTextChannel(guild.id, {
+                name,
+                announcement: type === ChannelType.GuildAnnouncement,
+              })
             : type === ChannelType.GuildCategory
               ? state.createCategoryChannel(guild.id, { name })
               : type === ChannelType.GuildForum
@@ -2816,19 +2831,21 @@ export class DiscordMock {
         const channel = state.channels.get(req.params.channelId!);
         if (!channel) return respond.unknownChannel();
         // resources/channel#delete-channel: MANAGE_CHANNELS, "or MANAGE_THREADS if the channel is a
-        // thread". Contract runs 11 and 12: Discord let the bot delete a thread it started with
-        // neither in the channel (Manage Channels denied there, held guild-wide). The mock reads
-        // that as the creator may delete; it can't rule out that guild-wide Manage Channels is what
-        // counts, since the bot can't drop its own role's permission. Others need Manage Threads
-        // or Manage Channels in the channel (inferred). Fires Thread Delete, "just the id,
-        // guild_id, parent_id, and type" (gateway-events#thread-delete).
+        // thread". The test guild let a bot without Manage Threads delete a thread it started, as long
+        // as no message was left in it (a forum post's first one doesn't count), and nobody else's; Manage Channels, held or denied, made no
+        // difference (2026-12-29). Fires Thread Delete, "just the id, guild_id, parent_id, and type"
+        // (gateway-events#thread-delete).
         const thread = "thread_metadata" in channel ? channel : undefined;
-        const denied = !thread
-          ? this.checkBotPerms(channel, Permission.ManageChannels)
-          : thread.owner_id === state.bot.id
-            ? this.checkBotPerms(channel, 0n)
-            : this.checkBotPerms(channel, Permission.ManageThreads) &&
-              this.checkBotPerms(channel, Permission.ManageChannels);
+        const ownEmpty =
+          thread?.owner_id === state.bot.id && !thread.message_count;
+        const denied = this.checkBotPerms(
+          channel,
+          !thread
+            ? Permission.ManageChannels
+            : ownEmpty
+              ? 0n
+              : Permission.ManageThreads,
+        );
         if (denied) return denied;
         if ("guild_id" in channel && channel.guild_id)
           emptyVoiceChannel(
@@ -3021,13 +3038,27 @@ export class DiscordMock {
       }),
     );
 
-    // Permission-checked like Discord: VIEW_CHANNEL then SEND_MESSAGES, 50001 vs 50013.
+    // Permission-checked like Discord: VIEW_CHANNEL then SEND_MESSAGES, 50001 vs 50013. A category or a
+    // forum takes no message: the test guild answered 50008 to a full or an empty one, with Send Messages
+    // or without (2026-12-29). That a channel the bot can't view is 50001 first is inferred, not checked.
     rest.route(
       "POST",
       "/channels/:channelId/messages",
       authed((req) => {
         const channel = state.channels.get(req.params.channelId!);
         if (!channel) return respond.unknownChannel();
+        if (
+          channel.type === ChannelType.GuildCategory ||
+          channel.type === ChannelType.GuildForum
+        )
+          return (
+            this.checkBotPerms(channel, 0n) ??
+            respond.error(
+              400,
+              50008,
+              "Cannot send messages in a non-text channel",
+            )
+          );
         const denied = this.checkBotPerms(channel, Permission.SendMessages);
         if (denied) return denied;
         const { answer, post, nonce } = newMessage(this, {
@@ -3167,8 +3198,9 @@ export class DiscordMock {
       }),
     );
 
-    // docs.discord.food/resources/message#create-reaction: READ_MESSAGE_HISTORY, plus
-    // ADD_REACTIONS when nobody has reacted with this emoji yet. 204, fires MESSAGE_REACTION_ADD.
+    // docs.discord.food/resources/message#create-reaction: ADD_REACTIONS when nobody has reacted with
+    // this emoji yet. It also names READ_MESSAGE_HISTORY, but the test guild took a reaction without it
+    // (2026-12-29). 204, fires MESSAGE_REACTION_ADD.
     rest.route(
       "PUT",
       "/channels/:channelId/messages/:messageId/reactions/:emoji/@me",
@@ -3792,8 +3824,12 @@ export class DiscordMock {
       return respond.missingAccess();
     if (!unconnected && !opens(channel, perms)) return respond.missingAccess();
     const missing = neededIn(channel, needed) & ~perms;
-    // The test guild answers a missing Send Messages in Threads as if the thread weren't there.
-    if (missing & Permission.SendMessagesInThreads)
+    // The test guild answers a missing Send Messages in Threads as if the thread weren't there, and a
+    // missing Read Message History likewise, even when Pin Messages is missing too (2026-12-29).
+    if (
+      missing &
+      (Permission.SendMessagesInThreads | Permission.ReadMessageHistory)
+    )
       return respond.missingAccess();
     return missing ? respond.missingPermissions() : undefined;
   }
@@ -3810,15 +3846,14 @@ export async function createDiscordMock(
 }
 
 /**
- * docs.discord.food/resources/message#create-reaction: READ_MESSAGE_HISTORY, plus ADD_REACTIONS when
- * nobody has reacted with this emoji yet.
+ * docs.discord.food/resources/message#create-reaction: ADD_REACTIONS when nobody has reacted with this
+ * emoji yet. Not the READ_MESSAGE_HISTORY it also names, which the test guild didn't ask of the bot.
+ * A member's is taken to be the same as the bot's (inferred, not checked).
  */
 const reactionNeeds = (message: APIMessage, emoji?: APIPartialEmoji) =>
-  Permission.ReadMessageHistory |
-  (emoji &&
-  message.reactions?.some((r) => emojiKey(r.emoji) === emojiKey(emoji))
+  emoji && message.reactions?.some((r) => emojiKey(r.emoji) === emojiKey(emoji))
     ? 0n
-    : Permission.AddReactions);
+    : Permission.AddReactions;
 
 /** The permissions a member's post takes for what it carries. */
 const partsNeed = ({
@@ -3855,8 +3890,6 @@ const VOICE_FIELDS = [
 
 /** The fields a channel of `type` takes from `body`. Discord ignoring a voice field elsewhere is inferred. */
 const channelFields = (body: Record<string, unknown>, type: ChannelType) => {
-  const isVoice =
-    type === ChannelType.GuildVoice || type === ChannelType.GuildStageVoice;
   const defaults = { user_limit: 0, bitrate: 64_000, video_quality_mode: 1 };
   const picked = pick(body, [
     "name",
@@ -3864,7 +3897,7 @@ const channelFields = (body: Record<string, unknown>, type: ChannelType) => {
     "nsfw",
     "rate_limit_per_user",
     "position",
-    ...(isVoice ? VOICE_FIELDS : []),
+    ...(isVoice({ type }) ? VOICE_FIELDS : []),
   ]);
   for (const [field, value] of Object.entries(defaults))
     if (field in picked) picked[field] ??= value;
