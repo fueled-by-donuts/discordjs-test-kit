@@ -7,15 +7,15 @@ sidebar:
 
 import Sample from "../../../components/Sample.astro";
 
-The bot here answers messages instead of commands: `!help`, `!say` and `!export`. It also notes deleted messages in #log.
+This page tests a bot that answers messages: `!help`, `!say` and `!export`. It also logs deleted messages in #log.
 
 <Sample name="guide-messages" setup />
 
-Without the Message Content intent in the bot's `intents`, `message.content` is empty, as on Discord, and the bot never sees a `!help`.
+A bot like this needs the Message Content intent. Without it, `message.content` is empty, as on Discord, and the bot never sees `!help`.
 
 ## Answer a message
 
-`post` returns at once with the member's own message. Wait for the bot's with `waitForMessage`, which looks in the text and in the title, description, fields and footer of embeds.
+Alice posts, then the test waits for the bot's answer. `waitForMessage` looks for your words in the bot's messages, embeds included.
 
 <Sample name="guide-messages" test="answers !help with the list of commands" />
 
@@ -23,31 +23,33 @@ For a direct message, use `alice.dm({ content })`, then `discord.waitForDM(alice
 
 ## Say nothing
 
-`waitForIdle` waits until the bot has nothing left to do. The only message in the channel is then the one that was posted.
+To check that the bot stays silent, wait with `waitForIdle` until it has gone quiet, then count the messages.
 
 <Sample name="guide-messages" test="doesn't answer another bot" />
 
 ## Pings
 
-`mention_everyone`, `mention_roles` and `mentions` on a message say whom it pinged.
+To see whom a message pinged, read its `mention_everyone`, `mention_roles` and `mentions`.
 
 <Sample
   name="guide-messages"
   test="doesn't ping everyone when a member makes it say @everyone"
 />
 
-Start the bot with Mention Everyone for this test. Without it nothing the bot sends can ping everyone, so the test passes whatever the bot does.
+The bot needs Mention Everyone here, which `startBot` gives it. Without that permission it couldn't ping everyone anyway, and the test would always pass.
 
 ## Files
 
-A file the bot sends has a real address, so `fetch` reads it.
+Read a file the bot sent with `fetch`:
 
 <Sample name="guide-messages" test="sends the scores as a file" />
 
-A member attaches one with `alice.post(channel, { files: [{ name, data, contentType }] })`.
+To send one as a member, use `alice.post(channel, { files: [{ name, data, contentType }] })`.
 
 ## Edits and deletions
 
+Members can delete and edit their messages, and the bot gets the event:
+
 <Sample name="guide-messages" test="notes a deleted message in #log" />
 
-`alice.editMessage(message, "new text")` edits one, and the bot hears `messageUpdate`.
+To edit one, use `alice.editMessage(message, "new text")`.

@@ -1,6 +1,6 @@
 # discordjs-test-kit
 
-A fake Discord your discord.js bot logs in to, so a test runs the bot as it ships. It refuses what Discord refuses, and a request it doesn't know fails the test.
+Test your discord.js bot the way people use it: run its commands, press its buttons, read its replies. Your bot logs in to a fake Discord on your machine, so you need no token and no test server.
 
 ```ts
 import { createDiscord } from "discordjs-test-kit";
@@ -26,7 +26,7 @@ it("DMs the player you challenge", async () => {
 });
 ```
 
-The one change a bot needs: spread `discord.clientOptions` into its `new Client(...)`. The bot is [`examples/challenge/bot.ts`](examples/challenge/bot.ts), and this test runs as [`test/docs/readme.test.ts`](test/docs/readme.test.ts).
+Your bot needs one change: pass `discord.clientOptions` to its `new Client(...)`. The bot here is [`examples/challenge/bot.ts`](examples/challenge/bot.ts), and this test runs as [`test/docs/readme.test.ts`](test/docs/readme.test.ts).
 
 ## Install
 
@@ -49,16 +49,24 @@ Add tests for this discord.js bot with discordjs-test-kit.
 3. Make the bot's Client accept client options, as the skill shows.
 4. Write one test per thing a user does with the bot: each slash command, button and message
    flow, acting as members and asserting what they see.
-5. Run the tests. If one fails with "unhandled requests", the kit doesn't model that Discord
+5. Run the tests. If one fails with "unhandled requests", the kit doesn't support that Discord
    route or field yet: tell me which, and don't stub it. If one fails on the bot's behaviour,
    show me.
 ```
 
 To keep the skill loaded in later sessions: `npm i -D skills-npm && npx skills-npm setup`.
 
-## Compared with hand-rolled fakes
+## What it catches
 
-The same test with a hand-rolled fake, as most bots test their commands today:
+Put one of these bugs in [the bot](examples/challenge/bot.ts), and the test above tells you what's wrong:
+
+| Bug                                              | What the test says                                                                             |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| The command is registered as `/challenge-player` | `/challenge isn't registered. Registered: /challenge-player`                                   |
+| The option is registered as `player`             | `/challenge has no option "opponent". It has: player`                                          |
+| The bot looks for `"Challenge"`, with a capital  | `the bot didn't answer within 3s, so Discord shows the user "The application did not respond"` |
+
+A unit test with a mocked interaction misses all three. It calls your function directly, so it never finds out whether Discord would:
 
 ```ts
 import type { ChatInputCommandInteraction } from "discord.js";
@@ -83,21 +91,11 @@ it("DMs the player you challenge", async () => {
 });
 ```
 
-It calls the handler directly with a hand-built interaction, so the command is never registered or routed.
-
-### Bugs the fakes miss
-
-Each bug was planted in [`examples/challenge/bot.ts`](examples/challenge/bot.ts), then both tests were run. The fakes test passed every time.
-
-| Planted bug                                      | Kit test fails with                                                                            |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| The command is registered as `/challenge-player` | `/challenge isn't registered. Registered: /challenge-player`                                   |
-| The option is registered as `player`             | `/challenge has no option "opponent". It has: player`                                          |
-| The handler checks for `"Challenge"`, capital C  | `the bot didn't answer within 3s, so Discord shows the user "The application did not respond"` |
-
 ## Clicks and selects wait for the bot
 
-Before a member runs a command, clicks a button or picks from a select, the kit waits until the bot has been quiet for 100ms, so a bot that starts listening for the click just after replying hears it. A test that clicks 40 times spends 4 seconds waiting. If your bot does nothing between sending a message and listening for its buttons, lower the wait: `createDiscord({ quietTimeMs: 20 })`. Set it too low and a click lands before the bot listens: the test fails with "The application did not respond", though the bot works on Discord. This wait counts only time your test could run, so a busy machine that pauses the test doesn't make the kit click too early. Discord's 3-second deadline for answering an interaction stays real time, as on Discord.
+Many bots send a message first and start listening for its buttons just after. So before a member runs a command, clicks or picks, the kit waits until the bot has been quiet for 100ms.
+
+40 clicks spend 4 seconds waiting. To go faster, lower the wait: `createDiscord({ quietTimeMs: 20 })`. If you set it too low, a click arrives before the bot listens, and the test fails with "The application did not respond".
 
 If your app hasn't turned on a privileged intent in the Developer Portal, say so: `createDiscord({ privilegedIntents: [GatewayIntentBits.GuildMembers] })`. Without Message Content, the messages your bot reads, including the ones it fetches, arrive without their text, as on Discord.
 
@@ -124,7 +122,7 @@ Runs your tests once without each permission they give the bot, and reports wher
 
 ## Discord API coverage
 
-The share of Discord's API the kit's tests reach at each release, counting the REST routes a bot can call and the gateway events. If your bot calls a route, or sends a field, the kit doesn't model, the test fails and names it. [What's missing](site/src/content/docs/reference/missing.md) lists the rest.
+The share of Discord's API the kit's tests reach at each release, counting the REST routes a bot can call and the gateway events. If your bot calls a route, or sends a field, the kit doesn't support, the test fails and names it. [What's missing](site/src/content/docs/reference/missing.md) lists the rest.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/coverage-dark.svg">

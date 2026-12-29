@@ -9,33 +9,36 @@ import Sample from "../../../components/Sample.astro";
 
 ## A crash in the bot
 
-A crash fails the test, even when every assertion passed. The failure names the error and shows the line of the bot that threw it. A crash is one of these:
+If the bot crashes, the test fails, even when every assertion passed. The failure shows the error and the line of your bot that threw it. Two things count as a crash:
 
-- An error nobody caught. discord.js sends one from an async listener to the client's `error` event, and the kit hears it there whether or not your bot listens to that event.
-- An error your bot caught and logged with `console`, when only a bug raises it: a `TypeError`, a `ReferenceError`, a `RangeError`, or discord.js refusing how it was called, such as "The reply to this interaction has already been sent or deferred".
+- **An error nobody caught.** This includes errors in your event listeners, whether or not the bot has an `error` listener.
+- **A bug your bot caught and logged with `console`.** That means a `TypeError`, a `ReferenceError`, a `RangeError`, or discord.js saying it was used wrong, such as "The reply to this interaction has already been sent or deferred".
 
-A healthy bot logs other errors, and those don't fail the test: a request Discord refused (`DiscordAPIError`), a service that's down (`fetch failed`), a member who didn't answer a prompt in time, a plain `Error`.
+Other logged errors don't fail the test, because a working bot has them too: Discord refused a request (`DiscordAPIError`), a service is down (`fetch failed`), a member didn't answer in time, or a plain `Error`.
 
 ### Expecting one
 
-When the crash is what the test is about, wait for it. That error no longer fails the test, and any other still does:
+To test a crash on purpose, wait for it. That error then doesn't fail the test, and any other still does:
 
 <Sample name="failed-tests" />
 
-If the bot has no `client.on("error", …)`, an error in a listener ends its process on a real server. Vitest then reports an unhandled error and fails the run, whatever the test expects.
+Your bot needs a `client.on("error", …)` for this. Without one, an error in a listener stops the bot in production, and Vitest fails the run whatever the test expects.
 
-`createDiscord({ failOnBotErrors: false })` turns the check off for a test.
+`createDiscord({ failOnBotErrors: false })` turns this check off for a test.
 
 ### What the kit can't see
 
-- An error the bot catches without logging it.
-- One it sends to a logger that doesn't use `console`, such as pino or winston writing to a file or to the process's output.
-- One logged as its message alone. `console.error(error)` and `console.error(error.stack)` are recognised, `console.error(error.message)` isn't.
-- One logged to a console method the test has replaced since `createDiscord()`, such as with `vi.spyOn(console, "error").mockImplementation(() => {})`. The kit still sees what's logged through a spy set before `createDiscord()`.
+The kit misses an error when the bot:
+
+- catches it without logging it
+- logs it with something other than `console`, such as pino or winston writing to a file
+- logs only its message: `console.error(error.message)` instead of `console.error(error)`
+
+It also misses errors if your test replaces `console.error` after `createDiscord()`, for example with `vi.spyOn(console, "error").mockImplementation(() => {})`. Set that up before `createDiscord()` instead.
 
 ## What happened
 
-A test that fails prints what happened in it, in order: what members did, the events the bot was sent, its requests with Discord's answers, and its crashes. This is the test above when it doesn't wait for the crash:
+A failed test prints everything that happened in it, in order: what members did, the events the bot got, the requests it made and the answers, and any crash. This is what the test above prints if it doesn't wait for the crash:
 
 ```
 discordjs-test-kit: what happened in this test, in seconds since createDiscord()
@@ -48,8 +51,6 @@ discordjs-test-kit: what happened in this test, in seconds since createDiscord()
   0.231  crash    TypeError: Cannot destructure property 'total' of 'wins.get(...)' as it is undefined. (src/stats.ts:19:13)
 ```
 
-A request shows Discord's answer, with the code and message of a refusal: `PUT /guilds/My Server/bans/alice → 403 50013 Missing Permissions`.
+When Discord refuses a request, you see its code and message: `PUT /guilds/My Server/bans/alice → 403 50013 Missing Permissions`.
 
-Ids are replaced by names, and tokens by `<token>`. The log keeps the last 100 lines.
-
-It's written with `console.error`, so `silent: true` in your vitest config hides it. `silent: "passed-only"` doesn't.
+The log shows names instead of ids, hides tokens, and keeps the last 100 lines. If you don't see it, check your vitest config: `silent: true` hides it, and `silent: "passed-only"` doesn't.

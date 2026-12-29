@@ -7,7 +7,7 @@ import Sample from "../../components/Sample.astro";
 
 ## 1. Let the test pass client options
 
-The bot must accept client options. Nothing else in it changes:
+Your bot needs one change. The function that creates the `Client` takes options, and passes them on:
 
 ```ts title="src/bot.ts"
 export function createBot(clientOptions: Partial<ClientOptions> = {}) {
@@ -17,17 +17,18 @@ export function createBot(clientOptions: Partial<ClientOptions> = {}) {
 }
 ```
 
-`discord.clientOptions` points discord.js's REST at the kit. discord.js then asks it for the Gateway URL, so the WebSocket follows on its own.
+In a test, those options connect the bot to the fake Discord. In production you pass nothing, and the bot connects to the real one.
 
-If the bot builds its `Client` when its module loads, extract a factory like this first. If it also builds its own `new REST()`, for example to deploy commands, spread `clientOptions.rest` into it too, or its requests go to discord.com.
+- If your bot creates its `Client` at the top of a file, move that into a function like this one first.
+- If it also creates a `new REST()`, for example to deploy commands, pass it `clientOptions.rest`. Without that, its requests go to the real Discord.
 
 ## 2. Write a test
 
 <Sample name="quickstart" />
 
-- `createDiscord()` gives each test its own fake Discord. It shuts down when the test ends.
-- `discord.start(client, { commands })` logs the bot in, waits for `ready`, and registers the commands the way the bot's deploy script would. Pass the same command JSON.
-- `alice.runCommand(...)` runs the slash command as Alice and resolves with the reply she would see.
+- `createDiscord()` starts a fake Discord for this test. It shuts down when the test ends.
+- `discord.start(client, { commands })` logs the bot in and registers its commands. Pass the same `commands` your deploy script sends to Discord.
+- `alice.runCommand(...)` runs the command as Alice, and gives you the reply she sees.
 
 ## 3. Run it
 
@@ -35,4 +36,4 @@ If the bot builds its `Client` when its module loads, extract a factory like thi
 npx vitest run
 ```
 
-If the bot calls a route, or sends a field, the kit doesn't model, the test fails at teardown and names it. See [Unmodelled requests](/concepts/unmodelled-requests/). A crash in the bot fails the test too, and a failed test prints what happened in it: see [When a test fails](/concepts/failed-tests/).
+A test also fails when the bot crashes, or when it uses a part of Discord the kit doesn't support. [When a test fails](/concepts/failed-tests/) and [Unsupported requests](/concepts/unmodelled-requests/) explain what you'll see.

@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-A test acts through members, and the kit refuses what the Discord app would refuse them.
+Members are the people in your test. They do what a person does in the Discord app, and can't do what the app wouldn't let them.
 
 ```ts
 const opponentMenu = await alice.runCommand(challengesChannel, "challenge");
@@ -15,12 +15,12 @@ alice.post(generalChannel, { content: "!ping" });
 alice.dm({ content: "help" });
 ```
 
-- **Interactions resolve with what the member sees.** `runCommand`, `click` and `select` wait for the bot to answer and resolve with the reply. If the bot doesn't answer within 3 seconds, they fail with what Discord shows: "The application did not respond".
-- **A message the bot edits in place is the object the test holds.** Keep one variable per menu and act on it line by line. When the bot answers with a new message, use the value `click` or `select` returns.
-- **Buttons and options are picked by label**, as a person reads them. A label that matches none or several fails and lists what's there.
-- **Ephemeral replies stay private.** Another member acting on one is refused.
-- **Commands check permissions.** A member without the command's `default_member_permissions` can't run it.
-- **Posts ping as Discord decides.** The bot gets a member's post with `mentions`, `mention_roles` and `mention_everyone` filled in, and @everyone pings only when the member has Mention Everyone.
-- **Another bot is a member too.** `discord.member(server, "Status", { bot: true })` posts messages with `author.bot`, and can post embeds, which a person can't.
+- **You get the reply the member sees.** `runCommand`, `click` and `select` wait for the bot, then return its answer. After 3 seconds without one, they fail with the words Discord shows: "The application did not respond".
+- **Messages stay up to date.** When the bot edits a message, the variable you already have shows the edit. When it answers with a new message, use the one `click` or `select` returns.
+- **You pick buttons and options by their label.** If no label matches, or several do, the test fails and lists what's there.
+- **Private replies stay private.** Another member can't click a button on one.
+- **Commands check permissions.** If a command is for moderators, only a member with the right permission can run it.
+- **Pings work as on Discord.** @everyone in a member's message pings only if they have Mention Everyone.
+- **Another bot is a member too.** `discord.member(server, "Status", { bot: true })` makes one. Its messages have `author.bot` set, and it can post embeds.
 
-The full list of actions is in the [testing guide](/testing-guide/#one-way-per-action).
+For everything a member can do, see the [testing guide](/testing-guide/#one-way-per-action).

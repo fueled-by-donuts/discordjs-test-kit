@@ -7,11 +7,11 @@ sidebar:
 
 import Sample from "../../../components/Sample.astro";
 
-The bot here has a `/tag` command with two subcommands, and a command in the Apps menu of a member. Every test starts it the same way:
+This page tests a bot with saved answers: `/tag show` posts one and `/tag list` lists them. Every test starts it the same way:
 
 <Sample name="guide-slash-commands" setup />
 
-`commands` is what the bot's deploy script sends to Discord. `start` registers it, so a command or an option that isn't in it can't be used in a test either.
+`commands` is what your deploy script sends to Discord. If a command or an option is missing from it, members can't use it in the test either.
 
 ## Run a command
 
@@ -19,13 +19,13 @@ Type the command as in the Discord app, with a space before a subcommand. Option
 
 <Sample name="guide-slash-commands" test="posts a saved answer" />
 
-`runCommand` resolves with the reply a member reads. This bot defers first, and the test gets the answer, not "Bot is thinking…".
+`runCommand` returns the reply Alice reads. This bot defers first, and the test waits for the real answer.
 
-A user, role or channel option takes what `discord.member`, `discord.role` or `discord.textChannel` returned, and a file option takes `{ name, data, contentType }`.
+For a user, role or channel option, pass the member, role or channel from your test. For a file, pass `{ name, data, contentType }`.
 
 ## Private replies
 
-A reply only one member can see comes back from `runCommand` like any other. `discord.messages(channel)` is what everyone in the channel sees, so it isn't there.
+`runCommand` returns private replies too. To check that nobody else sees one, look at `discord.messages(channel)`: it holds only what everyone in the channel sees.
 
 <Sample
   name="guide-slash-commands"
@@ -34,7 +34,7 @@ A reply only one member can see comes back from `runCommand` like any other. `di
 
 ## Suggestions as you type
 
-`typeInOption` types in an option that has autocomplete, and resolves with what the bot suggests.
+`typeInOption` types in an option with autocomplete and returns the bot's suggestions.
 
 <Sample
   name="guide-slash-commands"

@@ -9,31 +9,33 @@ head:
 
 import Sample from "../../components/Sample.astro";
 
-A fake Discord your discord.js bot logs in to, so a test runs the bot as it ships. A test builds a server, starts the bot, acts as its members and reads what they would see.
+Test your discord.js bot the way people use it: run its commands, press its buttons, read its replies. Your bot logs in to a fake Discord on your machine, so you need no token and no test server.
 
 <Sample name="readme" title="challenge.test.ts" />
 
-Nothing in discord.js is mocked. The kit runs an HTTP server and a WebSocket server on `127.0.0.1`, keeps track of the channels, members and messages, and refuses what Discord refuses.
+Alice runs `/challenge`, and the test reads what she and Bob see. The bot runs its real code, and so does discord.js.
 
 [Write your first test](/quickstart/), or [hand it to your coding agent](/agents/).
 
-## Bugs that mocks miss
+## What it catches
 
-A test with mocks calls the command's handler with [a hand-built interaction](https://github.com/fueled-by-donuts/discordjs-test-kit/blob/main/examples/challenge/challenge.fakes.test.ts). The command is never registered or routed, so that test passes with each of these bugs in the bot. The test above fails:
+Put one of these bugs in the bot, and the test above tells you what's wrong:
 
-| Bug                                              | The test above fails with                                                                      |
+| Bug                                              | What the test says                                                                             |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
 | The command is registered as `/challenge-player` | `/challenge isn't registered. Registered: /challenge-player`                                   |
 | The option is registered as `player`             | `/challenge has no option "opponent". It has: player`                                          |
-| The handler checks for `"Challenge"`, capital C  | `the bot didn't answer within 3s, so Discord shows the user "The application did not respond"` |
+| The bot looks for `"Challenge"`, with a capital  | `the bot didn't answer within 3s, so Discord shows the user "The application did not respond"` |
 
-## Checked against Discord
+A [unit test with a mocked interaction](https://github.com/fueled-by-donuts/discordjs-test-kit/blob/main/examples/challenge/challenge.fakes.test.ts) misses all three. It calls your function directly, so it never finds out whether Discord would.
 
-Every night, two bots send [more than 400 requests](https://github.com/fueled-by-donuts/discordjs-test-kit/actions/workflows/contract.yml) to a real Discord server, and the same ones to the kit. The run fails if a status or an error code differs. The requests cover messages, channels, threads, roles, permissions, webhooks and command registration.
+The kit also refuses what Discord refuses, such as a message the bot has no permission to send. If your bot uses a part of Discord the kit doesn't support, [the test fails and tells you which](/concepts/unmodelled-requests/).
 
-A bot can't run a command or press a button, so the nightly run doesn't cover how Discord handles those. There the kit follows Discord's documentation. [Discord rules the kit enforces](/reference/discord-rules/) says "inferred" where a rule hasn't been checked.
+## Checked against real Discord
 
-When the bot sends a request the kit doesn't know, [the test fails and names it](/concepts/unmodelled-requests/).
+Every night, two bots send [more than 400 requests](https://github.com/fueled-by-donuts/discordjs-test-kit/actions/workflows/contract.yml) to a real Discord server and to the kit. If the two answer with a different status or error code, the run fails. The requests cover messages, channels, threads, roles, permissions, webhooks and command registration.
+
+Only a person can run a command or press a button, so for those the kit follows Discord's documentation. [Discord rules the kit enforces](/reference/discord-rules/) marks a rule "inferred" when it hasn't been checked.
 
 ## Install
 

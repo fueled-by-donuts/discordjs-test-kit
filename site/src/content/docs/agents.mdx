@@ -15,7 +15,7 @@ Add tests for this discord.js bot with discordjs-test-kit.
 2. Read node_modules/discordjs-test-kit/skills/discordjs-test-kit/SKILL.md and follow it.
 3. Make the bot's Client accept client options, as the skill shows.
 4. Write one test per thing a user does with the bot: each slash command, button and message flow, acting as members and asserting what they see.
-5. Run the tests. If one fails with "unhandled requests", the kit doesn't model that Discord route or field yet: tell me which, and don't stub it. If one fails on the bot's behaviour, show me.
+5. Run the tests. If one fails with "unhandled requests", the kit doesn't support that Discord route or field yet: tell me which, and don't stub it. If one fails on the bot's behaviour, show me.
 ```
 
 The prompt points at the skill inside `node_modules`, so the agent reads the version you installed.
@@ -41,4 +41,4 @@ Before the kit is installed, an agent can read these docs as plain text:
 ## What to expect
 
 - The agent changes one thing in the bot: its `Client` takes client options. Everything else runs as it ships.
-- A test fails with `unhandled requests` when the bot calls a Discord route, or sends a field, the kit doesn't model yet. The prompt tells the agent to report it rather than stub it. [Open an issue](https://github.com/fueled-by-donuts/discordjs-test-kit/issues) with the line the test printed.
+- A test fails with `unhandled requests` when the bot calls a Discord route, or sends a field, the kit doesn't support yet. The prompt tells the agent to report it rather than stub it. [Open an issue](https://github.com/fueled-by-donuts/discordjs-test-kit/issues) with the line the test printed.

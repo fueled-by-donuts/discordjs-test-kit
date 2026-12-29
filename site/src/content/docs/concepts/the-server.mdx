@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-The server is what exists on the fake Discord before the bot logs in: guilds, channels, categories, members and their permissions. A test builds only what it needs.
+A test starts by building a Discord server: its channels, members and roles. Build only what the test needs.
 
 ```ts
 const discord = await createDiscord();
@@ -24,32 +24,43 @@ const mod = discord.member(server, "Mod", {
 const admin = discord.owner(server);
 ```
 
-## Handles
+## Pass objects, not ids
 
-Every builder returns a handle with an `.id`. Pass handles around, never ids. A handle is typed by its guild, so acting as a member of one guild in a channel of another doesn't compile.
+Each of these calls returns an object: a channel, a member, a role. Pass that object to other calls instead of its id. TypeScript then catches mistakes, such as a member of one server posting in another server's channel.
 
-## The least privilege Discord would give
+## What the bot can do
 
-- The bot has only @everyone's permissions unless `start` grants it more: `discord.start(client, { commands, permissions: Permission.ManageRoles })`. That's the role its invite link would give it. @everyone can view channels, send messages, read their history, use commands, and connect and speak in voice.
-- In a thread, writing takes `Permission.SendMessagesInThreads`, not Send Messages. Starting one takes `Permission.CreatePublicThreads` or `Permission.CreatePrivateThreads`.
-- An embed takes `Permission.EmbedLinks`. Without it, a message with text is sent without its embeds, and one with nothing else is refused.
-- Sending a file takes `Permission.AttachFiles`. Pinging @everyone, or a role that isn't mentionable, takes `Permission.MentionEveryone`: without it the message is sent and pings neither. To catch a bot that pings the whole server by mistake, start it with that permission, then check the message's `mention_everyone`.
-- Each guild has a human owner, and the bot isn't it. Owners bypass every permission check, so a bot that owned the guild would pass tests it fails on Discord.
-- A member can also do what everyone can on a new server: react, attach files, start threads and create invites. For more, build them with `permissions`, or with `roles` that have some. Use `discord.owner(server)` for someone who can do anything.
+The bot starts with the permissions everyone in the server has. It can view channels, send messages, read their history, use commands, and connect and speak in voice.
+
+Give it more in `start`, as its invite link would: `discord.start(client, { commands, permissions: Permission.ManageRoles })`. These need a permission of their own:
+
+- **Write in a thread:** `SendMessagesInThreads`.
+- **Start a thread:** `CreatePublicThreads` or `CreatePrivateThreads`.
+- **Send a file:** `AttachFiles`.
+- **Send an embed:** `EmbedLinks`. Without it, the text is sent without the embed, and an embed alone is refused.
+- **Ping @everyone, or a role members can't ping:** `MentionEveryone`. Without it, the message is sent and doesn't ping them.
+
+## What members can do
+
+Members can do what everyone can on a new server, which includes reacting, attaching files, starting threads and creating invites. For more, give them `permissions`, or `roles` that have some.
+
+`discord.owner(server)` is the server's owner, who can do anything.
 
 ## Channels the bot can't use
 
-`discord.deny(channel, "everyone", Permission.ViewChannel)` hides a channel, as an admin would. The bot is in @everyone too, so it loses the channel unless `discord.allow(channel, "bot", Permission.ViewChannel)` gives it back. The same goes for the channels the bot locks itself:
+`discord.deny(channel, "everyone", Permission.ViewChannel)` hides a channel from everyone, the bot included. To let the bot back in, add `discord.allow(channel, "bot", Permission.ViewChannel)`.
 
-- A channel the bot can't see is named `___hidden___`, with no messages, and every request about it is refused with Missing Access.
-- A voice channel where the bot lacks Connect is just as closed: it can't rename, unlock or delete it, or write in its chat.
-- A bot that starts a thread can lock it without Manage Threads, but can't unlock it after.
+A bot can also lock itself out, as on Discord:
 
-A member who is timed out, or can't see a channel, can't act there either: `alice.post(channel, …)` throws and says why.
+- If it can't see a channel, the channel's name is `___hidden___`, and Discord refuses every request about it with Missing Access.
+- If it can't connect to a voice channel, it can't rename, unlock or delete it either, or write in its chat.
+- If it locks a thread it started, it needs Manage Threads to unlock it.
+
+Members have limits too. If Alice is timed out or can't see the channel, `alice.post(channel, …)` throws an error that says why.
 
 ## Roles
 
-`discord.role(server, "Moderators")` makes a role with no permissions. Someone with Manage Roles changes it, and who has it, as in the Discord app:
+`discord.role(server, "Moderators")` makes a role with no permissions. A member with Manage Roles can then change it, give it and take it away:
 
 ```ts
 const moderators = discord.role(server, "Moderators");
@@ -58,15 +69,17 @@ const mod = discord.member(server, "Mod", { roles: [moderators] });
 admin.removeRole(mod, moderators);
 ```
 
-Each role sits above the ones made before it, and `start` gives the bot its role. A bot can only hand out roles below its own, so make those before `start`. To test a role the bot can't reach, move it: `admin.moveRole(moderators, { above: "bot" })`. For a role the bot creates, get a handle with `await discord.waitForRole(server, "Red")`.
+A bot can only give out roles below its own. Roles you make before `start` are below it, so make them there. To test a role the bot can't give, move it up: `admin.moveRole(moderators, { above: "bot" })`.
 
-## After `start`
+When the bot creates a role itself, get it with `await discord.waitForRole(server, "Red")`.
 
-A member built after `start` joins while the bot is running, so the bot hears `guildMemberAdd`, as it would on Discord. Members built before `start` were already in the guild when the bot logged in, so it gets no join event for them.
+## Members who join later
 
-A new member's Discord account was made just now. For a bot that turns new accounts away, say how old it is: `discord.member(server, "Erin", { accountAgeDays: 400 })`.
+Make a member after `start` to test someone joining: the bot gets `guildMemberAdd`. Members you make before `start` were already there, so the bot gets no event for them.
 
-On a server that makes new members accept its rules first, a member joins with `pending` true and can't do anything until they accept:
+A member's Discord account is brand new unless you say otherwise. If your bot turns new accounts away, set its age: `discord.member(server, "Erin", { accountAgeDays: 400 })`.
+
+Some servers make new members accept the rules first. Until they do, `pending` is true and they can't do anything:
 
 ```ts
 const alice = discord.member(server, "Alice", { acceptedRules: false });
