@@ -49,4 +49,5 @@ jobs:
             contract/baseline.json
             contract/report-admin.json
             contract/baseline-admin.json
+            contract/report-edges.json
           if-no-files-found: ignore

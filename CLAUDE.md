@@ -53,7 +53,8 @@ npm run format:check  # oxfmt (check only)
 - `src/internal/payloads.ts` — permission computation, Gateway payload builders
 - `test/fixtures/bot.ts` — a small stock bot the tests drive
 - `contract/` — the same bot-triggered scenarios against the mock and the test guild,
-  compared by status and shape; accepted differences in `baseline.json`. Runs nightly
+  compared by status and shape; accepted differences in `baseline.json`. `edges.json` holds
+  Discord's exact answers to bad requests, and `test/discord-edges.test.ts` the mock to them. Runs nightly
   in Actions (`.github/workflows/contract.yml`); this container can't reach discord.com
 - `docs/adoption.md` — what each consumer needs, checked against their repos
 - `site/` — the docs site (Astro + Starlight), its own package.json. `cd site && npm ci && npm run dev`.
