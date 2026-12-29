@@ -19,7 +19,7 @@ Add tests for this discord.js bot with discordjs-test-kit.
 6. Check that each test can fail, as the skill's "Can this test fail?" section shows: break the bot, see the test go red, undo the break. Tell me which breaks no test noticed.
 ```
 
-The skill is inside `node_modules`, so your agent reads the one for the version you installed.
+The skill is inside `node_modules`, so your agent reads the one for the version you installed. After 0.12.0, `npx discordjs-test-kit instructions` prints the same text.
 
 ## 2. Keep the skill loaded
 
@@ -35,7 +35,8 @@ npm i -D skills-npm && npx skills-npm setup
 
 Before the kit is installed, an agent can read these docs as plain text:
 
-- [`/llms.txt`](/llms.txt): an index of the files below
+- [`/llms.txt`](/llms.txt): what the kit is, and every page with a line about it
+- any page as Markdown: add `.md` to its address, as in [`/quickstart.md`](/quickstart.md), or send `Accept: text/markdown`
 - [`/llms-small.txt`](/llms-small.txt): the guides, without the API reference
 - [`/llms-full.txt`](/llms-full.txt): everything, the API reference included
 

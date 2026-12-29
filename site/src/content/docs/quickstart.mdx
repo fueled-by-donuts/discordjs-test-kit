@@ -4,6 +4,13 @@ description: Make the bot accept client options, then write the first test.
 ---
 
 import Sample from "../../components/Sample.astro";
+import Install from "../../snippets/install.mdx";
+
+discordjs-test-kit runs your discord.js bot on a fake Discord on your machine, so your tests need no bot token and no test server.
+
+## Install
+
+<Install />
 
 ## 1. Let the test pass client options
 
@@ -34,6 +41,13 @@ Your tests use those options to connect the bot to the fake Discord. In producti
 
 ```sh
 npx vitest run
+```
+
+```
+ ✓ test/quickstart.test.ts (1 test) 197ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
 ```
 
 If it fails, [When a test fails](/concepts/failed-tests/) shows you how to read the output.

@@ -8,6 +8,7 @@ head:
 ---
 
 import Sample from "../../components/Sample.astro";
+import Install from "../../snippets/install.mdx";
 
 Test your discord.js bot the way people use it. Your tests run its commands, press its buttons and read its replies on a fake Discord that runs on your machine, so you don't need a bot token or a test server.
 
@@ -38,6 +39,17 @@ The fake Discord follows Discord's rules too, so a test also shows you when your
 - **forgot the Message Content intent:** `message.content` is empty, so nobody gets an answer to `!ping`.
 - **crashes:** [the test fails](/concepts/failed-tests/) and shows you the line, even if the bot caught the `TypeError` and logged it.
 
+## What a test can do
+
+- **[Commands](/guides/slash-commands/):** slash commands with their options and autocomplete, and commands from the Apps menu.
+- **[Buttons, menus and forms](/guides/buttons-and-forms/):** press, pick and fill in, as any member.
+- **[Messages](/guides/messages/):** in channels, threads, forums and DMs, with files, reactions and polls.
+- **[Members and permissions](/guides/permissions/):** join, leave, get a role, a kick or a ban, or lack a permission.
+- **Voice and events:** join voice and stage channels, and create scheduled events.
+- **[Discord failing](/recipes/discord-failing/):** server errors, rate limits and lost connections. Bots with [several shards](/recipes/several-shards/) work too.
+
+[Every action](/reference/actions/) lists them all.
+
 ## More you can do
 
 - **[Skip time](/concepts/waiting/#skipping-time).** Test a cooldown, a reminder or a daily job without waiting for it: `discord.skipTime(60_000)`.
@@ -54,10 +66,4 @@ The kit covers most of what a bot can do. If yours uses something it doesn't hav
 
 ## Install
 
-```sh
-npm install --save-dev discordjs-test-kit
-```
-
-Peers: `discord.js` `^14.26.4` and `vitest` `^4.1.2 || ^5.0.0`. Node 22, 24 or 26.
-
-Vitest 5 needs Node 22.12 or later. On an older Node 22, use Vitest 4.1 with Vite 6: `npm install --save-dev vitest@4.1 vite@6`.
+<Install />
