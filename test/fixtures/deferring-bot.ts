@@ -8,13 +8,14 @@ import {
 
 /**
  * A bot that defers every command: /poll works for about 3s before editing in its reply, /forget
- * never answers, and /spin keeps sending requests without ever answering.
+ * never answers, /announce posts a message first, and /spin keeps sending requests without ever answering.
  */
 const EMOJIS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣"];
 
 export const commands = [
   new SlashCommandBuilder().setName("poll").setDescription("Start a poll"),
   new SlashCommandBuilder().setName("forget").setDescription("Never answers"),
+  new SlashCommandBuilder().setName("announce").setDescription("Post news"),
   new SlashCommandBuilder().setName("spin").setDescription("Busy forever"),
 ].map((c) => c.toJSON());
 
@@ -28,6 +29,11 @@ export function createBot(options: object) {
       return;
     await interaction.deferReply();
     if (interaction.commandName === "forget") return;
+    if (interaction.commandName === "announce") {
+      await interaction.channel!.send("News!");
+      await interaction.editReply("Announced.");
+      return;
+    }
     if (interaction.commandName === "spin") {
       // A polling loop that never edits in the reply.
       while (client.isReady()) {

@@ -9,6 +9,7 @@
 ### Fixed
 
 - A command registered to one server says so: `interaction.commandGuildId` is that server's id. It was always null.
+- A bot that defers and then waits out a rate limit of 2 seconds or more no longer fails with "went quiet for 2s". The kit waits for the limit to end first.
 
 ## 0.11.0
 
