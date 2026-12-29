@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
-About 950 requests were sent to a real Discord server to compare its answers with the kit's: values at and past each limit, ids nothing has, and requests with two problems at once. The kit now answers as Discord did.
+Tests can click a button by row and column. A bot that waits out a rate limit is no longer taken for one that has finished. About 950 requests were sent to a real Discord server to compare its answers with the kit's: values at and past each limit, ids nothing has, and requests with two problems at once. The kit now answers as Discord did.
 
 ### May fail tests that passed
 
@@ -47,6 +47,7 @@ These no longer do anything:
 
 - `alice.click(board, { row: 2, column: 3 })` presses a button by where it is, counted from 1, for a game's board or any message whose buttons look the same. A select menu takes a row, and so does the button beside a Components V2 section. If there's no button there, the error lists the rows.
 - `discord.guild(name, { gradientRoles: true })` makes a server whose roles can have two colors, or Discord's holographic three, as on a boosted server.
+- The skill and the testing guide say how to check that a test can fail, with breaks that got past every test on real bots.
 - Scheduled events: a GIF as cover, removing the cover, and moving an event between a voice channel and a place.
 - Thread members with their server member, `thread.members.fetch({ withMember: true })`.
 

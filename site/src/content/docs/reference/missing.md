@@ -3,7 +3,7 @@ title: What's missing
 description: The routes, events and fields of Discord's API the kit doesn't cover yet.
 ---
 
-At 0.11.0 the kit's tests reach 197 of the 213 REST routes a bot can call, and 67 of the 79 gateway events. If your bot calls a route the kit doesn't support, the test fails and names the route. A covered route can still lack a [field](#fields): when your bot sends one, the test fails and names the field.
+At 0.12.0 the kit's tests reach 197 of the 213 REST routes a bot can call, and 67 of the 79 gateway events. If your bot calls a route the kit doesn't support, the test fails and names the route. A covered route can still lack a [field](#fields): when your bot sends one, the test fails and names the field.
 
 Only calls a test makes through discord.js count. A route the kit answers but no test calls is listed here as missing. Another 15 routes need a user or OAuth2 token, which a bot doesn't have, so they're left out of the 213.
 
