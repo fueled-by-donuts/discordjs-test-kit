@@ -48,6 +48,10 @@ it("fails a test whose bot crashed, naming the error and its line", async () => 
     expect.stringContaining("to have a length of 2 but got 1"),
     expect.stringContaining("the bot crashed"),
   ]);
+  expect(first("asks for something the kit doesn't model too")).toEqual([
+    expect.stringContaining("unhandled requests"),
+    expect.stringContaining("the bot crashed"),
+  ]);
   expect(first("crashes in another way than the test expects")).toEqual([
     crash("logged with console.error", "TypeError: second"),
   ]);
