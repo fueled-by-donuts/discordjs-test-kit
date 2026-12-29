@@ -6,6 +6,7 @@ import {
   GatewayIntentBits,
   Routes,
   SnowflakeUtil,
+  type FetchMessagesOptions,
   type TextChannel,
 } from "discord.js";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -305,4 +306,32 @@ it("pages through pins by date, and refuses anything else", async () => {
       query: new URLSearchParams({ before: general.id }),
     }),
   ).rejects.toThrow("before[DATE_TIME_TYPE_PARSE]");
+});
+
+it("pages through messages before, after and around one, newest first, 50 unless asked", async () => {
+  // Arrange
+  const { general, channel, alice } = await start(
+    Permission.ReadMessageHistory,
+  );
+  const sent = Array.from({ length: 60 }, (_, i) =>
+    mock.as(alice).sendMessage(general, String(i)),
+  );
+  const fetched = async (options: FetchMessagesOptions) =>
+    [...(await channel.messages.fetch(options)).values()].map((m) => m.content);
+  const { id } = sent[30]!;
+
+  // Act
+  const latest = await fetched({});
+  const before = await fetched({ before: id, limit: 3 });
+  const after = await fetched({ after: id, limit: 3 });
+  const around = await fetched({ around: id, limit: 5 });
+  const aroundLatest = await fetched({ around: sent[59]!.id, limit: 5 });
+
+  // Assert
+  expect(latest).toHaveLength(50);
+  expect(latest[0]).toBe("59");
+  expect(before).toEqual(["29", "28", "27"]);
+  expect(after).toEqual(["33", "32", "31"]);
+  expect(around).toEqual(["32", "31", "30", "29", "28"]);
+  expect(aroundLatest).toEqual(["59", "58", "57"]);
 });

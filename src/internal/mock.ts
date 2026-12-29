@@ -3331,6 +3331,14 @@ export class DiscordMock {
         // With both, the test guild went by `after` alone (2026-12-29).
         if (before && !after)
           list = list.filter((m) => BigInt(m.id) < BigInt(before));
+        // "Get messages around this message ID": those on each side of it, the message included. That an
+        // even `limit` leaves the older side one short is inferred, not checked.
+        const around = req.query.get("around");
+        if (around && !before && !after) {
+          const at = list.filter((m) => BigInt(m.id) > BigInt(around)).length;
+          const newer = Math.floor(limit / 2);
+          list = list.slice(Math.max(0, at - newer), at - newer + limit);
+        }
         if (after)
           list = list
             .filter((m) => BigInt(m.id) > BigInt(after))
