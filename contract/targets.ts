@@ -10,6 +10,8 @@ import { createDiscordMock } from "../src/internal/mock.js";
 /** What a scenario needs from either side: raw REST, a guild to work in, and the gateway traffic. */
 export interface Target {
   name: "discord" | "mock";
+  /** The stock Client that holds the gateway connection. */
+  client: Client;
   api: string;
   token: string;
   guildId: string;
@@ -107,6 +109,7 @@ export async function discordTarget(
     if (role.id !== guildId) botRolePermissions |= role.permissions.bitfield;
   return {
     name: "discord",
+    client,
     api: "https://discord.com/api/v10",
     token,
     guildId,
@@ -139,6 +142,7 @@ export async function mockTarget(
   const client = await connect(mock.token, mock.apiUrl, dispatches, intents);
   return {
     name: "mock",
+    client,
     api: `${mock.apiUrl}/v10`,
     token: mock.token,
     guildId: guild.id,

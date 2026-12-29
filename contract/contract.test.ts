@@ -10,11 +10,17 @@
  * A second pass runs admin-scenarios.ts as a second bot invited with moderation permissions
  * (ADMIN_INVITE_PERMISSIONS), when DISCORD_CONTRACT_ADMIN_TOKEN is set, against
  * baseline-admin.json. The first bot keeps its narrow invite so its refusals stay checked.
+ *
+ * edge-scenarios.ts is compared differently: edges.json holds Discord's answers, message included.
+ * A run here checks Discord still gives them, and test/discord-edges.test.ts that the mock does.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { runAccessScenarios } from "./access-scenarios.js";
 import { runAdminScenarios } from "./admin-scenarios.js";
+import type { Answers } from "./edge-kit.js";
+import { runAdminEdgeScenarios, runEdgeScenarios } from "./edge-scenarios.js";
+import edges from "./edges.json" with { type: "json" };
 import { runMessageScenarios } from "./message-scenarios.js";
 import { runRefusalScenarios } from "./refusal-scenarios.js";
 import { runRoleScenarios } from "./role-scenarios.js";
@@ -40,6 +46,9 @@ const REPORT = new URL("./report.json", import.meta.url);
 const ADMIN_TOKEN = process.env.DISCORD_CONTRACT_ADMIN_TOKEN;
 const ADMIN_BASELINE = new URL("./baseline-admin.json", import.meta.url);
 const ADMIN_REPORT = new URL("./report-admin.json", import.meta.url);
+
+const EDGES = new URL("./edges.json", import.meta.url);
+const EDGE_REPORT = new URL("./report-edges.json", import.meta.url);
 
 const targets: Target[] = [];
 afterAll(async () => {
@@ -771,6 +780,31 @@ describe.skipIf(!ADMIN_TOKEN)("admin bot: mock against real Discord", () => {
         await mockTarget(real.botRolePermissions, ADMIN_INTENTS),
       );
       agree(discord, mock, ADMIN_BASELINE, ADMIN_REPORT);
+    },
+  );
+});
+
+describe.skipIf(!TOKEN || !ADMIN_TOKEN)("Discord's recorded answers", () => {
+  it(
+    "are still the ones it gives",
+    // Both bots at once. Each stops asking after four and a half minutes, then cleans up.
+    { timeout: 360_000 },
+    async () => {
+      const bot = await discordTarget(TOKEN!, GUILD);
+      targets.push(bot);
+      const admin = await discordTarget(ADMIN_TOKEN!, GUILD, ADMIN_INTENTS);
+      targets.push(admin);
+      const sorted = (answers: Answers) =>
+        Object.fromEntries(Object.entries(answers).sort());
+      const [botAnswers, adminAnswers] = await Promise.all([
+        runEdgeScenarios(bot),
+        runAdminEdgeScenarios(admin),
+      ]);
+      const now = { bot: sorted(botAnswers), admin: sorted(adminAnswers) };
+      const text = JSON.stringify(now, null, 2) + "\n";
+      writeFileSync(EDGE_REPORT, text);
+      if (process.env.UPDATE_BASELINE) writeFileSync(EDGES, text);
+      else expect(now).toEqual(edges);
     },
   );
 });
