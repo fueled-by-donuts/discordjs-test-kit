@@ -91,7 +91,7 @@ it("refuses a channel the option doesn't offer, and a missing subcommand", async
   ).toThrow(/needs a subcommand: set/);
 });
 
-it("records commands for a guild the bot isn't in as unmodelled, and names that request when a command isn't registered", async () => {
+it("refuses commands for a guild the bot isn't in, and names that request when a command isn't registered", async () => {
   // Arrange
   const guild = mock.createGuild("ladder");
   const general = mock.createTextChannel(guild, "general");
@@ -113,11 +113,8 @@ it("records commands for a guild the bot isn't in as unmodelled, and names that 
 
   // Assert
   expect(run).toThrow(
-    `its PUT /applications/${client.application!.id}/guilds/1/commands was answered 404`,
+    `its PUT /applications/${client.application!.id}/guilds/1/commands was answered 403`,
   );
-  expect(mock.rest.unhandled).toEqual([
-    "guild commands for a guild the bot isn't in",
-  ]);
   mock.rest.unhandled.length = 0;
 });
 

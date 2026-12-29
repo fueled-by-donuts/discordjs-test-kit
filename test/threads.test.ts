@@ -117,7 +117,7 @@ it("refuses a thread to a bot without Create Public Threads", async () => {
     .catch((e: unknown) => e);
 
   expect(error).toBeInstanceOf(DiscordAPIError);
-  expect(error).toMatchObject({ code: 50013 });
+  expect(error).toMatchObject({ code: 50001 });
 });
 
 it("opens a private thread, lets in only the members the bot adds, then archives and locks it", async () => {
@@ -147,9 +147,9 @@ it("opens a private thread, lets in only the members the bot adds, then archives
   expect(record).toMatchObject({
     thread_metadata: { archived: true, locked: true },
   });
-  expect(
-    await ticket.members.add(bob.id).catch((e: unknown) => e),
-  ).toMatchObject({ code: 50083 });
+  // Discord's docs want the thread open for this; Discord doesn't.
+  await ticket.members.add(bob.id);
+  expect(mock.state.threadMember(ticket.id, bob.id)).toBeDefined();
 });
 
 it("finds the thread the bot started, and the bot's message in it", async () => {
@@ -382,6 +382,24 @@ it("fetches one member of a thread", async () => {
 
   // Assert
   expect(member.id).toBe(alice.id);
+});
+
+it("pages through a thread's members with their server member", async () => {
+  // Arrange
+  const { thread, alice } = await threadWithAlice();
+  const page = (after?: string) =>
+    thread.members.fetch({ withMember: true, limit: 1, after });
+
+  // Act
+  const first = (await page()).first()!;
+  const second = (await page(first.id)).first()!;
+
+  // Assert
+  expect([first.id, second.id].sort()).toEqual(
+    [alice.id, client.user!.id].sort(),
+  );
+  expect(second.guildMember?.id).toBe(second.id);
+  expect((await page(second.id)).size).toBe(0);
 });
 
 it("removes a member from a thread with Manage Threads", async () => {

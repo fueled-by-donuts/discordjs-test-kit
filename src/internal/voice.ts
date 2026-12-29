@@ -301,7 +301,7 @@ export function registerVoiceRoutes(
   const { rest, state } = mock;
   // Get (Current) User Voice State. "If the specified user is connected to a voice channel, the
   // current user must have permission to connect to the channel." 10065 for someone not in voice
-  // is the code table's "Unknown voice state" (pairing inferred, not checked).
+  // (test guild, 2026-12-29).
   rest.route(
     "GET",
     "/guilds/:guildId/voice-states/:userId",
@@ -324,7 +324,7 @@ export function registerVoiceRoutes(
   // user is in; Mute Members to unsuppress yourself or anyone else, though you can always suppress
   // yourself; Request to Speak to raise your hand, though you can always lower it; suppressing
   // clears the request; unsuppressing a user who isn't a bot sets their request to now. Answers 204
-  // with VOICE_STATE_UPDATE. 10065 for someone not in voice is inferred as for Get; 50013 for a
+  // with VOICE_STATE_UPDATE. 10065 for someone not in voice, as for Get; 50013 for a
   // missing permission is inferred. A channel that isn't the user's stage has no documented code:
   // a Gap. The "present or future" check on a raised hand isn't modelled, since discord.js stamps
   // it before sending.
@@ -407,11 +407,7 @@ export function registerVoiceRoutes(
       const channel = state.channels.get(req.params.channelId!);
       if (!channel) return respond.unknownChannel();
       if (channel.type !== ChannelType.GuildVoice)
-        return respond.error(
-          400,
-          50024,
-          "Cannot execute action on this channel type",
-        );
+        return respond.wrongChannelType();
       const guild = state.requireGuild(channel.guild_id!);
       const connected =
         voiceStateOf(mock, guild, state.bot.id)?.channel_id === channel.id;

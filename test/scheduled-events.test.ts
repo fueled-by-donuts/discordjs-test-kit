@@ -36,7 +36,7 @@ async function login(intents: GatewayIntentBits[]) {
   await ready;
 }
 
-const start = new Date("2026-12-01T20:00:00Z");
+const start = new Date(Date.now() + 86_400_000);
 
 it("tells the bot when a member creates, edits and deletes an event", async () => {
   const guild = mock.createGuild("g");
@@ -153,7 +153,7 @@ const tournament = {
   entityMetadata: { location: "Lobby 3" },
 } as const;
 
-it("creates an event at a place outside Discord, with the bot interested", async () => {
+it("creates an event at a place outside Discord, without the bot among the interested", async () => {
   // Arrange
   const { guild } = await botWithEvents(HOST);
   const created = once(client, Events.GuildScheduledEventCreate);
@@ -167,12 +167,11 @@ it("creates an event at a place outside Discord, with the bot interested", async
     "Lobby 3",
   ]);
   expect((await created)[0].id).toBe(event.id);
-  expect((await event.fetchSubscribers()).map((s) => s.user.id)).toEqual([
-    client.user!.id,
-  ]);
+  expect((await event.fetchSubscribers()).size).toBe(0);
 });
 
 // A 1x1 PNG, as discord.js sends an image: a buffer it turns into a data URI.
+const GIF = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 const COVER = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
   "base64",
@@ -188,7 +187,9 @@ it("creates an event with a cover image, and replaces the cover", async () => {
   const first = event.image;
 
   // Act
-  const edited = await event.edit({ image: COVER });
+  const edited = await event.edit({
+    image: `data:image/gif;base64,${GIF}`,
+  });
 
   // Assert
   expect(first).toMatch(/^[0-9a-f]{32}$/);
@@ -199,18 +200,18 @@ it("creates an event with a cover image, and replaces the cover", async () => {
   );
 });
 
-it("refuses a cover that isn't an image", async () => {
+it("leaves an event without a cover when it isn't an image", async () => {
   // Arrange
   const { guild } = await botWithEvents(HOST);
 
   // Act
-  const created = guild.scheduledEvents.create({
+  const created = await guild.scheduledEvents.create({
     ...tournament,
     image: "data:text/plain;base64,aGk=",
   });
 
   // Assert
-  await expect(created).rejects.toMatchObject({ code: 50035 });
+  expect(created.image).toBeNull();
 });
 
 it("creates an event in a voice channel", async () => {
@@ -281,7 +282,10 @@ it("refuses to restart a completed event", async () => {
   });
 
   // Assert
-  await expect(restarted).rejects.toMatchObject({ code: 50035 });
+  await expect(restarted).rejects.toMatchObject({
+    code: 180000,
+    status: 403,
+  });
 });
 
 it("refuses to edit someone else's event without Manage Events", async () => {

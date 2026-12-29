@@ -59,7 +59,8 @@ async function world(permissions = 0n, setUp?: (discord: Discord) => void) {
   };
 }
 
-const GIF = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+const TWO_FRAMES =
+  "R0lGODlhAQABAIAAAAAAAP///yH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAQABAAACAkQBACH5BAAKAAAALAAAAAABAAEAAAICTAEAOw==";
 
 const code = (number: number) => expect.objectContaining({ code: number });
 
@@ -482,7 +483,7 @@ it("reacts with an animated server emoji, and refuses more than one emoji", asyn
   );
   await start();
   const emoji = await text(general).guild.emojis.create({
-    attachment: `data:image/gif;base64,${GIF}`,
+    attachment: `data:image/gif;base64,${TWO_FRAMES}`,
     name: "party",
   });
   const message = await text(general).send("Party");

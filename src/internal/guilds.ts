@@ -7,6 +7,12 @@ import {
 } from "discord-api-types/v10";
 import { reasonOf } from "./audit.js";
 import { guildEdit } from "./guild-edits.js";
+import {
+  booleanProblems,
+  formError,
+  idProblems,
+  limitProblems,
+} from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import {
   computePermissions,
@@ -49,9 +55,11 @@ export function registerGuildRoutes(
     "GET",
     "/users/@me/guilds",
     authed((req) => {
+      const malformed = formError(limitProblems(req.query, 200));
+      if (malformed) return malformed;
       const after = BigInt(req.query.get("after") ?? 0);
       const before = req.query.get("before");
-      const limit = Math.min(200, Number(req.query.get("limit") ?? 200));
+      const limit = Number(req.query.get("limit") ?? 200);
       const guilds = [...state.guilds.values()]
         .filter((g) => state.botIn(g.id))
         .filter((g) => BigInt(g.id) > after)
@@ -110,8 +118,9 @@ export function registerGuildRoutes(
   );
 
   // Get Guild Widget Settings and Modify Guild Widget (docs.discord.food/resources/guild), both
-  // with Manage Server; the contract run checks the 50013 without it nightly. A channel that isn't
-  // one of the guild's has no documented code: a Gap. The 30042 limit on changes isn't modelled.
+  // with Manage Server; the contract run checks the 50013 without it nightly. A bad field
+  // comes before the permission, and a channel that isn't one of the guild's is 10003 as a 400 (test guild,
+  // 2026-12-29). The 30042 limit on changes isn't modelled.
   const widgetGuild = (guildId: string) => {
     const guild = state.guilds.get(guildId);
     if (!guild) return { refused: unknownGuild() };
@@ -131,12 +140,19 @@ export function registerGuildRoutes(
     "PATCH",
     "/guilds/:guildId/widget",
     authed((req) => {
-      const { refused, guild } = widgetGuild(req.params.guildId!);
-      if (refused) return refused;
       const body = (req.body ?? {}) as {
         enabled?: boolean;
         channel_id?: string | null;
       };
+      const malformed = formError([
+        ...booleanProblems(["enabled"], body.enabled),
+        ...(body.channel_id == null
+          ? []
+          : idProblems(["channel_id"], body.channel_id)),
+      ]);
+      if (malformed) return malformed;
+      const { refused, guild } = widgetGuild(req.params.guildId!);
+      if (refused) return refused;
       const other = Object.keys(body).find(
         (k) => k !== "enabled" && k !== "channel_id",
       );
@@ -145,7 +161,7 @@ export function registerGuildRoutes(
         typeof body.channel_id === "string" &&
         !guild!.channelIds.includes(body.channel_id)
       )
-        return rest.gap("a widget channel outside the guild");
+        return respond.error(400, 10003, "Unknown Channel");
       if (body.enabled !== undefined) guild!.widget.enabled = body.enabled;
       if (body.channel_id !== undefined)
         guild!.widget.channel_id = body.channel_id;

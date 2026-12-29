@@ -26,8 +26,7 @@ Named as in Discord's API, which is how the failure prints them: `a message's sh
 The test fails when the bot:
 
 - sends a voice message or a `shared_client_theme`
-- adds a poll to a message by editing it, unless it's the first edit of a deferred reply, or changes a poll
-- puts a poll or a reply on a forum post's first message
+- puts a poll beside a text in a forum post's first message
 
 A message the bot reads lacks these, and the test doesn't fail:
 
@@ -56,7 +55,7 @@ Any field that isn't listed fails the test.
 | Create an invite          | `max_age`, `max_uses`, `temporary`, `unique`                                                                                                                                                                                                                                                                                   |
 | Create or edit a webhook  | `name`, `avatar`, and `channel_id` in an edit                                                                                                                                                                                                                                                                                  |
 | Create a scheduled event  | All but `recurrence_rule`                                                                                                                                                                                                                                                                                                      |
-| Edit a scheduled event    | `name`, `description`, `status`, `scheduled_start_time`, `scheduled_end_time`, `entity_metadata`, `privacy_level`, `image`                                                                                                                                                                                                     |
+| Edit a scheduled event    | `name`, `description`, `status`, `scheduled_start_time`, `scheduled_end_time`, `entity_type`, `channel_id`, `entity_metadata`, `privacy_level`, `image`                                                                                                                                                                        |
 
 Some values aren't covered either, such as a stage's scheduled event. [Discord rules the kit enforces](/reference/discord-rules/) names them by area, as "not supported".
 

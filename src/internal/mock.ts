@@ -17,6 +17,7 @@ import {
   InteractionResponseType,
   InteractionType,
   MessageFlags,
+  MessageType,
   type APIApplicationCommand,
   type APIAuditLogChange,
   type APIAttachment,
@@ -78,16 +79,23 @@ import { pictureFrom } from "./images.js";
 import { deleteInvite, registerInviteRoutes } from "./invites.js";
 import { Journal } from "./journal.js";
 import {
+  badLength,
   channelEditError,
   choicesLimitError,
+  dateProblems,
   formError,
   idProblems,
+  limitProblems,
   listOf,
   modalLimitError,
+  notInEnum,
+  overwriteProblems,
+  REQUIRED,
   threadNameError,
+  tooLong,
   type Fields,
   type Problem,
-  lengthOf,
+  notOneOf,
 } from "./limits.js";
 import { banUser, kickMember, registerMemberRoutes } from "./members.js";
 import { messageEdit, newMessage } from "./message-body.js";
@@ -104,6 +112,7 @@ import {
 import { registerPermissionRoutes } from "./permissions.js";
 import { pingsOf } from "./pings.js";
 import { registerPollRoutes, removeVote, vote } from "./polls.js";
+import { ORDINARY } from "./references.js";
 import {
   RestRouter,
   respond,
@@ -2461,8 +2470,15 @@ export class DiscordMock {
               )),
         ]);
         if (malformed) return malformed;
-        const guildId = req.params.guildId;
-        if (guildId && state.guilds.has(guildId) && !state.botIn(guildId))
+        const { appId, guildId } = req.params;
+        // Another application's id, and its commands in a guild the bot isn't in (test guild, 2026-12-29).
+        if (appId && appId !== state.applicationId)
+          return respond.error(404, 10002, "Unknown Application");
+        if (
+          guildId &&
+          !state.botIn(guildId) &&
+          (appId || state.guilds.has(guildId))
+        )
           return respond.missingAccess();
         return handler(req);
       };
@@ -2513,8 +2529,7 @@ export class DiscordMock {
     // docs.discord.food/resources/user#modify-current-user: returns the user. A bot changes
     // `username` (2-32 characters) and `avatar` (image data or null); the other fields are for user
     // accounts or premium, so they're a Gap. The `token` field the docs add is a user account's new
-    // token: a bot's doesn't change, so it's left out (inferred). A bad username answering 50035 is
-    // inferred. A broken picture isn't refused: it takes the avatar away (test guild, 2026-12-26).
+    // token: a bot's doesn't change, so it's left out (inferred). A broken picture isn't refused: it takes the avatar away (test guild, 2026-12-26).
     rest.route(
       "PATCH",
       "/users/@me",
@@ -2524,13 +2539,12 @@ export class DiscordMock {
           (key) => key !== "username" && key !== "avatar",
         );
         if (other) return rest.gap(`PATCH the bot user's ${other}`);
-        if (
-          "username" in body &&
-          (typeof body.username !== "string" ||
-            lengthOf(body.username) < 2 ||
-            lengthOf(body.username) > 32)
-        )
-          return respond.invalidFormBody();
+        const malformed = formError(
+          "username" in body
+            ? badLength(["username"], body.username, 2, 32)
+            : [],
+        );
+        if (malformed) return malformed;
         const picture = pictureFrom(body.avatar);
         const { avatar } = state.bot;
         if ("username" in body) state.bot.username = body.username as string;
@@ -2582,9 +2596,8 @@ export class DiscordMock {
       authed(() => respond.json(application())),
     );
     // docs.discord.food/resources/application, Modify Current Application: every param is
-    // optional and it "Returns the updated application object on success". Only the description and
-    // the icon are modelled; neither docs.discord.food nor Discord's docs give the description a
-    // length limit, so none is enforced (inferred, not checked). The icon becomes the bot's avatar
+    // optional and it "Returns the updated application object on success". Only the description, up
+    // to 400 characters (test guild, 2026-12-29), and the icon are modelled. The icon becomes the bot's avatar
     // too, under the same hash, and taking it away takes both (test guild, 2026-12-26).
     rest.route(
       "PATCH",
@@ -2598,6 +2611,10 @@ export class DiscordMock {
         if (other) return rest.gap(`modify current application ${other}`);
         if (description != null && typeof description !== "string")
           return respond.invalidFormBody();
+        const tooMuch = formError(
+          tooLong(["description", "default"], description, 400),
+        );
+        if (tooMuch) return tooMuch;
         const picture = pictureFrom(icon);
         if (picture.broken)
           return formError([
@@ -2618,20 +2635,10 @@ export class DiscordMock {
       }),
     );
 
-    // Guild commands for a guild the bot isn't in: Discord refuses them, but how isn't documented,
-    // so it's a Gap rather than a 200 that stores commands no member can see.
-    const outsideGuild = (params: Record<string, string>) =>
-      params.guildId && !state.botIn(params.guildId)
-        ? rest.gap("guild commands for a guild the bot isn't in")
-        : undefined;
     const putCommands = (
       scope: (p: Record<string, string>) => string,
     ): RestHandler =>
       authed((req) => {
-        if (req.params.appId !== state.applicationId)
-          return respond.error(403, 50001, "Missing Access");
-        const outside = outsideGuild(req.params);
-        if (outside) return outside;
         const wrong: Problem[] = [];
         const commands = listOf([], req.body, wrong);
         const refused =
@@ -2640,8 +2647,12 @@ export class DiscordMock {
           guildEntryPoint(commands, req.params.guildId) ??
           tooManyCommands(commands);
         if (refused) return refused;
-        const bodies = req.body as RESTPostAPIApplicationCommandsJSONBody[];
-        return respond.json(state.setCommands(scope(req.params), bodies));
+        return respond.json(
+          state.setCommands(
+            scope(req.params),
+            commands as unknown as RESTPostAPIApplicationCommandsJSONBody[],
+          ),
+        );
       });
     rest.route(
       "PUT",
@@ -2661,12 +2672,10 @@ export class DiscordMock {
       rest.route(
         "GET",
         base,
-        authed(
-          (req) =>
-            outsideGuild(req.params) ??
-            respond.json([
-              ...(state.commands.get(scopeOf(req.params))?.values() ?? []),
-            ]),
+        authed((req) =>
+          respond.json([
+            ...(state.commands.get(scopeOf(req.params))?.values() ?? []),
+          ]),
         ),
       );
       // interactions/application-commands#create-global-application-command: an upsert, 201 for
@@ -2675,10 +2684,6 @@ export class DiscordMock {
         "POST",
         base,
         authed((req) => {
-          if (req.params.appId !== state.applicationId)
-            return respond.error(403, 50001, "Missing Access");
-          const outside = outsideGuild(req.params);
-          if (outside) return outside;
           const body = req.body as RESTPostAPIApplicationCommandsJSONBody;
           const scope = scopeOf(req.params);
           const others = [...(state.commands.get(scope)?.values() ?? [])];
@@ -2700,8 +2705,6 @@ export class DiscordMock {
         "GET",
         `${base}/:commandId`,
         authed((req) => {
-          const outside = outsideGuild(req.params);
-          if (outside) return outside;
           const command = state.commandById(
             scopeOf(req.params),
             req.params.commandId!,
@@ -2715,8 +2718,6 @@ export class DiscordMock {
         "PATCH",
         `${base}/:commandId`,
         authed((req) => {
-          const outside = outsideGuild(req.params);
-          if (outside) return outside;
           const scope = scopeOf(req.params);
           const previous = state.commandById(scope, req.params.commandId!);
           if (!previous) return unknownCommand();
@@ -2743,12 +2744,10 @@ export class DiscordMock {
       rest.route(
         "DELETE",
         `${base}/:commandId`,
-        authed(
-          (req) =>
-            outsideGuild(req.params) ??
-            (state.deleteCommand(scopeOf(req.params), req.params.commandId!)
-              ? respond.noContent()
-              : unknownCommand()),
+        authed((req) =>
+          state.deleteCommand(scopeOf(req.params), req.params.commandId!)
+            ? respond.noContent()
+            : unknownCommand(),
         ),
       );
     }
@@ -2759,7 +2758,7 @@ export class DiscordMock {
       authed((req) => {
         const channel = state.channels.get(req.params.channelId!);
         if (!channel) return respond.unknownChannel();
-        // docs.discord.food/resources/channel: requires VIEW_CHANNEL. 50001 is inferred, not checked.
+        // docs.discord.food/resources/channel: requires VIEW_CHANNEL.
         return this.checkBotPerms(channel, 0n) ?? respond.json(channel);
       }),
     );
@@ -2789,7 +2788,8 @@ export class DiscordMock {
     // endpoint); its 50013 is checked (contract run 50176028324).
     // The sorting conventions "are not required or enforced by the API", so positions are stored
     // as sent. The permissions count guild-wide: the test guild let the bot move a channel it can't
-    // view (2026-12-27). An unknown or foreign channel answering 10003 is inferred, not checked.
+    // view (2026-12-27). One that isn't there is left out. Only
+    // one entry may carry a parent_id, null included (2026-12-29).
     rest.route(
       "PATCH",
       "/guilds/:guildId/channels",
@@ -2803,7 +2803,15 @@ export class DiscordMock {
           lock_permissions?: boolean | null;
           parent_id?: string | null;
         }[];
+        if (entries.filter((entry) => "parent_id" in entry).length > 1)
+          return respond.error(
+            400,
+            40009,
+            "Only one channel can have a parent_id modified at a time",
+          );
         const held = computePermissions(state, guild, state.bot.id);
+        if (!(held & Permission.ManageChannels))
+          return respond.missingPermissions();
         const changes = [];
         for (const [i, entry] of entries.entries()) {
           const channel = entry.id ? state.channels.get(entry.id) : undefined;
@@ -2812,23 +2820,13 @@ export class DiscordMock {
             !("guild_id" in channel) ||
             channel.guild_id !== guild.id
           )
-            return respond.unknownChannel();
-          const needed =
-            Permission.ManageChannels |
-            (entry.lock_permissions ? Permission.ManageRoles : 0n);
-          if ((held & needed) !== needed) return respond.missingPermissions();
-          const parent =
-            typeof entry.parent_id === "string"
-              ? state.channels.get(entry.parent_id)
-              : undefined;
-          if (
-            typeof entry.parent_id === "string" &&
-            (parent?.type !== ChannelType.GuildCategory ||
-              !("guild_id" in parent) ||
-              parent.guild_id !== guild.id)
-          )
-            return respond.invalidFormBody();
-          const invalid = channelEditError({ position: entry.position }, [i]);
+            continue;
+          if (entry.lock_permissions && !(held & Permission.ManageRoles))
+            return respond.missingPermissions();
+          const parent = state.channels.get(entry.parent_id ?? "");
+          const invalid =
+            parentError(state, guild, entry.parent_id, channel.type) ??
+            channelEditError({ position: entry.position }, { at: [i] });
           if (invalid) return invalid;
           changes.push({ channel, entry, parent });
         }
@@ -2869,8 +2867,26 @@ export class DiscordMock {
           ChannelType.GuildStageVoice,
           ChannelType.GuildForum,
         ];
-        if (!creatable.includes(type))
-          return rest.gap(`create channel of type ${type}`);
+        if (!creatable.includes(type)) {
+          if (!(type in ChannelType))
+            return formError([notInEnum("type", type)]);
+          if (type === ChannelType.GuildDirectory)
+            return rest.gap("create a directory channel");
+          if (type !== ChannelType.GuildMedia)
+            return formError([
+              notOneOf(["type"], [0, 2, 4, 5, 6, 13, 14, 15, 16, 21]),
+            ]);
+          return guild.community
+            ? rest.gap("create a media channel")
+            : respond.wrongChannelType();
+        }
+        if (body.name == null)
+          return formError([{ path: ["name"], ...REQUIRED }]);
+        // Discord trims the name: the contract run's "  contract-spaced  " came back without spaces.
+        body.name = String(body.name).trim();
+        // A bad field is refused before a missing permission (test guild, 2026-12-29).
+        const invalid = channelEditError({ ...body, type }, { created: true });
+        if (invalid) return invalid;
         const known = [
           "name",
           "type",
@@ -2890,17 +2906,8 @@ export class DiscordMock {
         const perms = computePermissions(state, guild, state.bot.id);
         if (!(perms & Permission.ManageChannels))
           return respond.missingPermissions();
-        if (typeof body.name !== "string") return respond.invalidFormBody();
-        // Discord trims the name: the contract run's "  contract-spaced  " came back without spaces.
-        body.name = body.name.trim();
-        const invalid = channelEditError({ ...body, type });
-        if (invalid) return invalid;
         if (type === ChannelType.GuildStageVoice && !guild.community)
-          return respond.error(
-            400,
-            50024,
-            "Cannot execute action on this channel type",
-          );
+          return respond.wrongChannelType();
         if (type === ChannelType.GuildAnnouncement && !guild.community)
           return formError([
             {
@@ -2914,24 +2921,18 @@ export class DiscordMock {
             ? forumFields(state, guild.id, body)
             : { fields: {} };
         if ("refused" in settings) return settings.refused;
-        const parent =
-          typeof body.parent_id === "string"
-            ? state.channels.get(body.parent_id)
-            : undefined;
-        if (
-          body.parent_id != null &&
-          (type === ChannelType.GuildCategory ||
-            parent?.type !== ChannelType.GuildCategory ||
-            !("guild_id" in parent) ||
-            parent.guild_id !== guild.id)
-        )
-          return respond.invalidFormBody();
-        const overwrites = (body.permission_overwrites ?? []) as {
-          id: string;
-          type: 0 | 1;
-          allow?: string;
-          deny?: string;
-        }[];
+        const misplaced = parentError(state, guild, body.parent_id, type);
+        if (misplaced) return misplaced;
+        const parent = state.channels.get(String(body.parent_id));
+        // One for a role or a member that isn't there is left out (test guild, 2026-12-29).
+        const overwrites = (
+          (body.permission_overwrites ?? []) as {
+            id: string;
+            type: 0 | 1;
+            allow?: string;
+            deny?: string;
+          }[]
+        ).filter((o) => overwriteFits(guild, o));
         const admin = (perms & Permission.Administrator) !== 0n;
         const refused = overwrites.some((o) => {
           const bits = BigInt(o.allow ?? 0) | BigInt(o.deny ?? 0);
@@ -2972,7 +2973,6 @@ export class DiscordMock {
             : structuredClone(parent ? overwritesOf(parent) : []),
         });
         this.announceChannel(channel);
-        // 201 is inferred, not checked; the contract test settles it.
         return respond.json(channel, 201);
       }),
     );
@@ -3006,6 +3006,10 @@ export class DiscordMock {
             state.requireGuild(channel.guild_id),
             channel.id,
           );
+        // Its scheduled events go with it, without an event for them (test guild, 2026-12-29).
+        for (const event of [...state.scheduledEvents.values()])
+          if (event.channel_id === channel.id)
+            state.deleteScheduledEvent(event.id);
         state.deleteChannel(channel.id);
         if (thread)
           this.gateway.dispatch(
@@ -3063,6 +3067,23 @@ export class DiscordMock {
           "lock_permissions",
           ...(channel.type === ChannelType.GuildForum ? FORUM_FIELDS : []),
         ];
+        // A channel's own type changes nothing. Outside a Community server a text channel takes no other.
+        const guild = state.requireGuild(channel.guild_id!);
+        if (body.type === channel.type) known.push("type");
+        const hidden = this.checkBotPerms(channel, 0n);
+        if (hidden) return hidden;
+        // A bad field is refused before a missing permission (test guild, 2026-12-29).
+        const invalid =
+          body.name === null
+            ? formError([{ path: ["name"], ...REQUIRED }])
+            : (channelEditError({ ...body, type: channel.type }) ??
+              (body.type !== undefined &&
+              body.type !== channel.type &&
+              channel.type === ChannelType.GuildText &&
+              !guild.community
+                ? formError([notOneOf(["type"], [ChannelType.GuildText])])
+                : undefined));
+        if (invalid) return invalid;
         const other = Object.keys(body).find((key) => !known.includes(key));
         if (other) return rest.gap(`PATCH channel ${other}`);
         const overwrites = body.permission_overwrites as
@@ -3076,9 +3097,6 @@ export class DiscordMock {
             (overwrites ? Permission.ManageRoles : 0n),
         );
         if (denied) return denied;
-        const invalid = channelEditError({ ...body, type: channel.type });
-        if (invalid) return invalid;
-        const guild = state.requireGuild(channel.guild_id!);
         const settings =
           channel.type === ChannelType.GuildForum
             ? forumFields(state, guild.id, body, channel)
@@ -3090,19 +3108,16 @@ export class DiscordMock {
           typeof parentId === "string"
             ? state.channels.get(parentId)
             : undefined;
-        if (
-          typeof parentId === "string" &&
-          (parent?.type !== ChannelType.GuildCategory ||
-            !("guild_id" in parent) ||
-            parent.guild_id !== guild.id)
-        )
-          return respond.invalidFormBody();
-        const next = overwrites?.map((o) => ({
-          id: o.id,
-          type: o.type,
-          allow: o.allow ?? "0",
-          deny: o.deny ?? "0",
-        }));
+        const misplaced = parentError(state, guild, parentId, channel.type);
+        if (misplaced) return misplaced;
+        const next = overwrites
+          ?.filter((o) => overwriteFits(guild, o))
+          .map((o) => ({
+            id: o.id,
+            type: o.type,
+            allow: o.allow ?? "0",
+            deny: o.deny ?? "0",
+          }));
         if (
           next &&
           this.changesUnheld(channel, next, {
@@ -3139,17 +3154,28 @@ export class DiscordMock {
       authed((req) => {
         const channel = state.channels.get(req.params.channelId!);
         if (!channel) return respond.unknownChannel();
-        const denied = this.checkBotPerms(channel, Permission.ManageRoles);
-        if (denied) return denied;
+        if ("thread_metadata" in channel) return respond.wrongChannelType();
+        const hidden = this.checkBotPerms(channel, 0n);
+        if (hidden) return hidden;
         const body = req.body as
           | RESTPutAPIChannelPermissionJSONBody
           | undefined;
+        const malformed = formError(overwriteProblems([], body ?? {}));
+        if (malformed) return malformed;
+        const denied = this.checkBotPerms(channel, Permission.ManageRoles);
+        if (denied) return denied;
         const next = {
           id: req.params.overwriteId!,
           type: body?.type ?? 0,
           allow: String(body?.allow ?? 0),
           deny: String(body?.deny ?? 0),
         };
+        // For a role or a member the server doesn't have (test guild, 2026-12-29).
+        if (
+          "guild_id" in channel &&
+          !overwriteFits(state.requireGuild(channel.guild_id!), next)
+        )
+          return respond.error(404, 10009, "Unknown Overwrite");
         const others = overwritesOf(channel).filter(({ id }) => id !== next.id);
         if (this.changesUnheld(channel, [...others, next]))
           return respond.missingPermissions();
@@ -3166,8 +3192,8 @@ export class DiscordMock {
     );
 
     // resources/channel#delete-channel-permission: needs MANAGE_ROLES, "Returns a 204 empty response
-    // on success. Fires a Channel Update Gateway event." 10009 for an overwrite that isn't there is
-    // inferred from the code table.
+    // on success. Fires a Channel Update Gateway event." So is deleting one that isn't there (test
+    // guild, 2026-12-29).
     rest.route(
       "DELETE",
       "/channels/:channelId/permissions/:overwriteId",
@@ -3182,7 +3208,7 @@ export class DiscordMock {
             : undefined;
         const i =
           overwrites?.findIndex((o) => o.id === req.params.overwriteId) ?? -1;
-        if (i === -1) return respond.error(404, 10009, "Unknown Overwrite");
+        if (i === -1) return respond.noContent();
         const left = overwrites!.toSpliced(i, 1);
         if (this.changesUnheld(channel, left))
           return respond.missingPermissions();
@@ -3193,7 +3219,8 @@ export class DiscordMock {
 
     // Permission-checked like Discord: VIEW_CHANNEL then SEND_MESSAGES, 50001 vs 50013. A category or a
     // forum takes no message: the test guild answered 50008 to a full or an empty one, with Send Messages
-    // or without (2026-12-29). That a channel the bot can't view is 50001 first is inferred, not checked.
+    // or without (2026-12-29). A bad field comes before the missing Send Messages, and a channel the bot
+    // can't view before both (2026-12-29).
     rest.route(
       "POST",
       "/channels/:channelId/messages",
@@ -3212,14 +3239,15 @@ export class DiscordMock {
               "Cannot send messages in a non-text channel",
             )
           );
-        const denied = this.checkBotPerms(channel, Permission.SendMessages);
-        if (denied) return denied;
+        const hidden = this.checkBotPerms(channel, 0n);
+        if (hidden) return hidden;
         const { answer, post, nonce } = newMessage(this, {
           route: "channel",
           channel,
           senderId: state.bot.id,
           body: req.body,
           files: req.files,
+          denied: this.checkBotPerms(channel, Permission.SendMessages),
         });
         if (answer) return answer;
         // A user who turned off DMs from server members can't be messaged: 50007 "Cannot send
@@ -3249,13 +3277,17 @@ export class DiscordMock {
         // READ_MESSAGE_HISTORY "this will return no messages".
         const denied = this.checkBotPerms(channel, 0n);
         if (denied) return denied;
+        const malformed = formError(limitProblems(req.query, 100));
+        if (malformed) return malformed;
         if (this.checkBotPerms(channel, Permission.ReadMessageHistory))
           return respond.json([]);
         const limit = Number(req.query.get("limit") ?? 50);
         const before = req.query.get("before");
         const after = req.query.get("after");
         let list = [...this.historyIn(channel)].reverse(); // newest first, as Discord returns
-        if (before) list = list.filter((m) => BigInt(m.id) < BigInt(before));
+        // With both, the test guild went by `after` alone (2026-12-29).
+        if (before && !after)
+          list = list.filter((m) => BigInt(m.id) < BigInt(before));
         if (after)
           list = list
             .filter((m) => BigInt(m.id) > BigInt(after))
@@ -3279,6 +3311,7 @@ export class DiscordMock {
           (m) => m.id === req.params.messageId,
         );
         if (!message) return respond.unknownMessage();
+        if (!ORDINARY.includes(message.type)) return systemMessage();
         const { answer, apply } = messageEdit(this, {
           route: "channel",
           message,
@@ -3317,6 +3350,7 @@ export class DiscordMock {
             others ? Permission.ManageMessages : 0n,
           ) ?? archivedAnswer(channel);
         if (denied) return denied;
+        if (UNDELETABLE.includes(message.type)) return systemMessage();
         this.deleteMessage(message);
         if (others && "guild_id" in channel && channel.guild_id)
           auditDeletion(
@@ -3451,6 +3485,18 @@ export class DiscordMock {
           if (!channel) return respond.unknownChannel();
           const denied = this.checkBotPerms(channel, needed);
           if (denied) return denied;
+          if (channel.type === ChannelType.GuildVoice)
+            return respond.wrongChannelType();
+          const malformed = formError([
+            ...limitProblems(req.query, 100, 2),
+            // The joined ones page by id, which `authed` leaves to here.
+            ...(path.includes("/@me/")
+              ? req.query.has("before")
+                ? idProblems(["before"], req.query.get("before"))
+                : []
+              : dateProblems(["before"], req.query.get("before"))),
+          ]);
+          if (malformed) return malformed;
           if (access && this.checkBotPerms(channel, access))
             return respond.missingAccess();
           const limit = Number(req.query.get("limit") ?? 50);
@@ -3531,12 +3577,24 @@ export class DiscordMock {
         const body = req.body as
           | RESTPostAPICurrentUserCreateDMChannelJSONBody
           | undefined;
+        const recipient = body?.recipient_id;
         const malformed = formError(
-          idProblems(["recipient_id"], body?.recipient_id),
+          recipient == null
+            ? [
+                {
+                  path: [],
+                  code: "CHANNEL_RECIPIENT_REQUIRED",
+                  message: "At least one channel recipient is required.",
+                },
+              ]
+            : idProblems(["recipient_id"], recipient),
         );
         if (malformed) return malformed;
-        const user = state.users.get(body?.recipient_id ?? "");
-        if (!user) return respond.error(404, 10013, "Unknown User");
+        const user = state.users.get(recipient!);
+        // Both as the test guild's bot was answered on 2026-12-29.
+        if (!user) return respond.error(400, 50033, "Invalid Recipient(s)");
+        if (user.id === state.bot.id)
+          return respond.error(400, 50007, "Cannot send messages to this user");
         return respond.json(state.dmChannel(user.id));
       }),
     );
@@ -3755,7 +3813,8 @@ export class DiscordMock {
     });
 
     tokenRoute("GET", "/messages/@original", (req, run) => {
-      return run?.original
+      if (!run) return respond.unknownWebhook();
+      return run.original
         ? respond.json(run.original)
         : respond.unknownMessage();
     });
@@ -3987,7 +4046,9 @@ export class DiscordMock {
   }
 }
 
-// 10063 is in Discord's code table; pairing it with an unknown command id is inferred, not checked.
+const systemMessage = () =>
+  respond.error(403, 50021, "Cannot execute action on a system message");
+
 const unknownCommand = () =>
   respond.error(404, 10063, "Unknown application command");
 
@@ -4006,6 +4067,45 @@ const reactionNeeds = (message: APIMessage, emoji?: APIPartialEmoji) =>
   emoji && message.reactions?.some((r) => emojiKey(r.emoji) === emojiKey(emoji))
     ? 0n
     : Permission.AddReactions;
+
+/** discord.com/developers/docs/resources/message#message-object-message-types: "Deletable" false. */
+const UNDELETABLE = [
+  MessageType.RecipientAdd,
+  MessageType.RecipientRemove,
+  MessageType.Call,
+  MessageType.ChannelNameChange,
+  MessageType.ChannelIconChange,
+  MessageType.ThreadStarterMessage,
+];
+
+/** Whether `guild` has the role or the member `overwrite` is for. */
+const overwriteFits = (
+  guild: GuildRecord,
+  { id, type }: { id: string; type?: unknown },
+) => (Number(type ?? 0) === 1 ? guild.members.has(id) : guild.roles.has(id));
+
+/** Why `parentId` can't hold a channel of `type` in `guild` (test guild, 2026-12-29). */
+function parentError(
+  state: DiscordState,
+  guild: GuildRecord,
+  parentId: unknown,
+  type: ChannelType,
+) {
+  if (parentId == null) return undefined;
+  const parent = state.channels.get(String(parentId));
+  const refused = (code: string, message: string) =>
+    formError([{ path: ["parent_id"], code, message }]);
+  if (!parent || !("guild_id" in parent) || parent.guild_id !== guild.id)
+    return refused("CHANNEL_PARENT_INVALID", "Category does not exist");
+  if (parent.type !== ChannelType.GuildCategory)
+    return refused("CHANNEL_PARENT_INVALID_TYPE", "Not a category");
+  return type === ChannelType.GuildCategory
+    ? refused(
+        "CHANNEL_PARENT_INVALID_PARENT",
+        "Categories cannot have subcategories",
+      )
+    : undefined;
+}
 
 /** The permissions a member's post takes for what it carries. */
 const partsNeed = ({
@@ -4031,7 +4131,6 @@ const sameOverwrites = (a: APIOverwrite[], b: APIOverwrite[]) =>
     ),
   );
 
-/** The fields of `body` named in `keys` that it has. */
 /** What only a voice or stage channel has. */
 const VOICE_FIELDS = [
   "user_limit",
@@ -4040,15 +4139,24 @@ const VOICE_FIELDS = [
   "video_quality_mode",
 ];
 
-/** The fields a channel of `type` takes from `body`. Discord ignoring a voice field elsewhere is inferred. */
+/**
+ * The fields a channel of `type` takes from `body`. The test guild took a voice field on a text channel,
+ * and a slowmode and `nsfw` on a category, and left them out (2026-12-29).
+ */
 const channelFields = (body: Record<string, unknown>, type: ChannelType) => {
-  const defaults = { user_limit: 0, bitrate: 64_000, video_quality_mode: 1 };
+  const defaults = {
+    user_limit: 0,
+    bitrate: 64_000,
+    video_quality_mode: 1,
+    nsfw: false,
+    rate_limit_per_user: 0,
+  };
   const picked = pick(body, [
     "name",
-    "topic",
-    "nsfw",
-    "rate_limit_per_user",
     "position",
+    ...(type === ChannelType.GuildCategory
+      ? []
+      : ["topic", "nsfw", "rate_limit_per_user"]),
     ...(isVoice({ type }) ? VOICE_FIELDS : []),
   ]);
   for (const [field, value] of Object.entries(defaults))
@@ -4057,6 +4165,7 @@ const channelFields = (body: Record<string, unknown>, type: ChannelType) => {
   return picked;
 };
 
+/** The fields of `body` named in `keys` that it has. */
 function pick(body: Record<string, unknown>, keys: string[]) {
   return Object.fromEntries(
     keys.filter((k) => k in body).map((k) => [k, body[k]]),

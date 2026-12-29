@@ -236,7 +236,7 @@ it("refuses a reply to another channel's message", async () => {
   });
 });
 
-it("refuses to answer or forward a message Discord wrote, such as a poll's result", async () => {
+it("lets the bot answer a poll's result, and refuses to forward it", async () => {
   // Arrange
   const { client, source, target } = await world();
   const poll = await source.send({ poll: PIZZA });
@@ -250,7 +250,7 @@ it("refuses to answer or forward a message Discord wrote, such as a poll's resul
 
   // Assert
   expect(result.type).toBe(MessageType.PollResult);
-  expect(reply).toBe(50035);
+  expect(reply).toBe("accepted");
   expect(forward).toBe(50035);
 });
 

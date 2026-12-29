@@ -74,7 +74,13 @@ export function registerGuildSettingsRoutes(
   rest.route(
     "GET",
     "/guilds/:guildId/vanity-url",
-    needsManageGuild("a vanity invite read"),
+    // No World has the vanity feature: 50001 with Manage Server (test guild, 2026-12-29).
+    authed((req) => {
+      if (!guildOf(req)) return unknownGuild();
+      return managesGuild(req)
+        ? respond.missingAccess()
+        : respond.missingPermissions();
+    }),
   );
   // The bot's own integration isn't modelled, so the list is a Gap with Manage Server.
   rest.route(

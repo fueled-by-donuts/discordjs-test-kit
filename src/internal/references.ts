@@ -8,7 +8,7 @@ import {
   type RESTAPIMessageReference,
 } from "discord-api-types/v10";
 import { copiesOf } from "./attachments.js";
-import { formError, idProblems } from "./limits.js";
+import { formError, idProblems, notInEnum } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { Permission } from "./payloads.js";
 import { respond, type RestResponse } from "./rest.js";
@@ -18,10 +18,12 @@ import { respond, type RestResponse } from "./rest.js";
 // the test guild answered on 2026-12-26, unless marked inferred.
 
 /**
- * The types a reply or a forward can point at, discord.js's NonSystemMessageTypes. The test guild
- * refused a thread's THREAD_CREATED message for both; refusing every other type is inferred.
+ * The types a reply or a forward can point at, and that can be edited and pinned: discord.js's
+ * NonSystemMessageTypes. The test guild refused THREAD_CREATED for a reply and a forward, and
+ * CHANNEL_NAME_CHANGE, CHANNEL_PINNED_MESSAGE, THREAD_STARTER_MESSAGE or POLL_RESULT for the others
+ * (2026-12-29); refusing the rest is inferred.
  */
-const ORDINARY = [
+export const ORDINARY = [
   MessageType.Default,
   MessageType.Reply,
   MessageType.ChatInputCommand,
@@ -53,7 +55,10 @@ export function referenceOf(
   if (!reference) return {};
   const id = reference.message_id;
   const malformed = formError(
-    idProblems(["message_reference", "message_id"], id),
+    // 0 is a reply and 1 a forward.
+    [undefined, null, 0, 1].includes(reference.type)
+      ? idProblems(["message_reference", "message_id"], id)
+      : [notInEnum(["message_reference", "type"], reference.type)],
   );
   if (malformed) return { answer: malformed };
   if (reference.type === MessageReferenceType.Forward) {
@@ -85,7 +90,8 @@ export function referenceOf(
     return reference.fail_if_not_exists === false
       ? { type: MessageType.Reply }
       : unknown();
-  if (!ORDINARY.includes(repliedTo.type))
+  // The results of a poll can be answered (test guild, 2026-12-29).
+  if (![...ORDINARY, MessageType.PollResult].includes(repliedTo.type))
     return refused(
       "REPLIES_CANNOT_REPLY_TO_SYSTEM_MESSAGE",
       "Cannot reply to a system message",

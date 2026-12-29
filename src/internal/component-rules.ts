@@ -6,6 +6,7 @@ import {
 import { isUnicodeEmoji } from "./emojis.js";
 import {
   badLength,
+  booleanProblems,
   isObject,
   listOf,
   NOT_A_MODEL,
@@ -93,6 +94,7 @@ function buttonShape(path: Path, button: Fields): Problem[] {
     ...(isObject(button.emoji) || button.emoji == null
       ? []
       : [{ path: [...path, "emoji"], ...NOT_A_MODEL }]),
+    ...booleanProblems([...path, "disabled"], button.disabled),
   ];
 }
 

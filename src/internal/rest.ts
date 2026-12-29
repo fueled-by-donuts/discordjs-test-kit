@@ -67,13 +67,16 @@ export const respond = {
     body: { message, code },
   }),
   // Codes from Discord's JSON error code table (discord-api-docs, topics/opcodes-and-status-codes;
-  // docs.discord.food/topics/errors loads its table client-side). The message strings and the
-  // HTTP statuses of 10062/40060/10015/50027 are inferred, not checked: the contract test can't trigger them.
+  // docs.discord.food/topics/errors loads its table client-side). The message string and the
+  // HTTP status of 40060 are inferred, not checked: the contract test can't trigger it.
   missingPermissions: () => respond.error(403, 50013, "Missing Permissions"),
   missingAccess: () => respond.error(403, 50001, "Missing Access"),
   unknownChannel: () => respond.error(404, 10003, "Unknown Channel"),
   unknownMessage: () => respond.error(404, 10008, "Unknown Message"),
+  unknownUser: () => respond.error(404, 10013, "Unknown User"),
   unknownWebhook: () => respond.error(404, 10015, "Unknown Webhook"),
+  wrongChannelType: () =>
+    respond.error(400, 50024, "Cannot execute action on this channel type"),
   invalidWebhookToken: () => respond.error(401, 50027, "Invalid Webhook Token"),
   unknownInteraction: () => respond.error(404, 10062, "Unknown interaction"),
   alreadyAcknowledged: () =>

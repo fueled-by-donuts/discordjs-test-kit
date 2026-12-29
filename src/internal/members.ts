@@ -11,7 +11,17 @@ import {
 } from "discord-api-types/v10";
 import { change, reasonOf, recordAudit } from "./audit.js";
 import { pictureFrom } from "./images.js";
-import { badLength, formError, outOfRange, tooLong } from "./limits.js";
+import {
+  badLength,
+  dateProblems,
+  formError,
+  idProblems,
+  limitProblems,
+  outOfRange,
+  REQUIRED,
+  requiredText,
+  tooLong,
+} from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, Permission } from "./payloads.js";
 import {
@@ -41,19 +51,48 @@ import { sendVoiceServer, setVoiceState, voiceStateOf } from "./voice.js";
 // Member, Add/Remove Guild Member Role, Remove Guild Member, Create/Remove/Get Guild Ban, Get Guild
 // Bans, Create/Modify/Delete Guild Role),
 // topics/permissions#permission-hierarchy, and docs.discord.food/resources/guild. Which JSON code
-// each refusal carries isn't documented per route: the pairings below come from Discord's code
-// table and are inferred, not checked.
+// each refusal carries, and that a bad field is refused before a missing permission, are what the test
+// guild answered on 2026-12-29 (contract runs 52614108191 and 52616741236), unless marked inferred.
 
-/** What the test guild refused in a role (2026-12-29). An empty name is left as the kit had it. */
-const roleProblems = ({ name, color }: Record<string, unknown>) => [
-  ...(name ? badLength(["name"], name, 1, 100) : []),
+/** What the test guild refused in a role. */
+const roleProblems = ({
+  name,
+  color,
+  permissions,
+}: Record<string, unknown>) => [
+  ...(name == null ? [] : badLength(["name"], name, 1, 100)),
   ...outOfRange(["color"], color, 0, 0xffffff),
+  ...outOfRange(["permissions"], permissions, 0, Infinity),
 ];
 
+/** An icon or a gradient takes a boosted server. */
+const roleExtras = ({
+  icon,
+  unicode_emoji,
+  colors,
+}: Record<string, unknown>) => {
+  if (icon || unicode_emoji)
+    return respond.error(
+      403,
+      50101,
+      "This server needs more boosts to perform this action",
+    );
+  const { secondary_color, tertiary_color } = (colors ?? {}) as Partial<
+    APIRole["colors"]
+  >;
+  return secondary_color != null || tertiary_color != null
+    ? respond.error(403, 670006, "Missing guild feature")
+    : undefined;
+};
+
 const nickProblems = (nick: unknown) => tooLong(["nick"], nick, 32);
-/** "up to 28 days in the future" (Modify Guild Member, communication_disabled_until). */
-const timeoutProblems = (until: unknown) =>
-  typeof until === "string" && Date.parse(until) - Date.now() > MAX_TIMEOUT_MS
+/** "up to 28 days in the future" (Modify Guild Member, communication_disabled_until), and not in the past. */
+const timeoutProblems = (until: unknown) => {
+  if (typeof until !== "string") return [];
+  const unread = dateProblems(["communication_disabled_until"], until);
+  if (unread.length) return unread;
+  const ahead = Date.parse(until) - Date.now();
+  return ahead > MAX_TIMEOUT_MS || ahead < 0
     ? [
         {
           path: ["communication_disabled_until"],
@@ -62,8 +101,8 @@ const timeoutProblems = (until: unknown) =>
         },
       ]
     : [];
+};
 
-const unknownMember = () => respond.error(404, 10007, "Unknown Member");
 const unknownRole = () => respond.error(404, 10011, "Unknown Role");
 const unknownBan = () => respond.error(404, 10026, "Unknown Ban");
 const unknownGuild = () => respond.error(404, 10004, "Unknown Guild");
@@ -79,6 +118,11 @@ export function registerMemberRoutes(
   const guildOf = (req: RestRequest) => state.guilds.get(req.params.guildId!);
   const userOf = (req: RestRequest) =>
     req.params.userId === "@me" ? bot : req.params.userId!;
+  /** 10013 for an id that names no user, 10007 for a user who isn't in the server. */
+  const unknownMember = (userId: string) =>
+    state.users.has(userId)
+      ? respond.error(404, 10007, "Unknown Member")
+      : respond.unknownUser();
   const botHas = (guild: GuildRecord, needed: bigint) =>
     (computePermissions(state, guild, bot) & needed) === needed;
   // "A bot can only kick, ban, and edit nicknames for users whose highest role is lower than the
@@ -111,13 +155,8 @@ export function registerMemberRoutes(
   // List Guild Members (docs.discord.food/resources/guild#list-guild-members): ascending by user id,
   // `limit` 1-1000 (default 1), `after` a user id. "Restricted according to whether the
   // GUILD_MEMBERS Privileged Intent is enabled": what Discord answers without it is unchecked, so
-  // it's a Gap. A limit out of range answering 50035 is inferred.
-  const limitOf = (req: RestRequest) => {
-    const limit = Number(req.query.get("limit") ?? 1);
-    return Number.isInteger(limit) && limit >= 1 && limit <= 1000
-      ? limit
-      : undefined;
-  };
+  // it's a Gap.
+  const limitOf = (req: RestRequest) => Number(req.query.get("limit") ?? 1);
   const byId = (a: APIGuildMember, b: APIGuildMember) =>
     BigInt(a.user.id) < BigInt(b.user.id) ? -1 : 1;
   rest.route(
@@ -128,21 +167,21 @@ export function registerMemberRoutes(
       if (!guild) return unknownGuild();
       if (!(mock.privilegedIntents & GatewayIntentBits.GuildMembers))
         return rest.gap("listing members without the GUILD_MEMBERS intent");
-      const limit = limitOf(req);
-      if (!limit) return respond.invalidFormBody();
+      const malformed = formError(limitProblems(req.query, 1000));
+      if (malformed) return malformed;
       const after = BigInt(req.query.get("after") ?? 0);
       const members = [...guild.members.values()]
         .filter((m) => BigInt(m.user.id) > after)
         .sort(byId);
-      return respond.json(members.slice(0, limit));
+      return respond.json(members.slice(0, limitOf(req)));
     }),
   );
 
   // Query Guild Members (#query-guild-members): `query` against username and nickname, `limit`
   // 1-1000 (default 1). docs.discord.food says "contains" but also "functionally identical" to
-  // gateway op 8, which matches a prefix; discord.js documents a prefix. The mock matches a
-  // case-insensitive prefix of either: inferred, not checked. Registered before
-  // /members/:userId, which would otherwise answer "search" as a user id.
+  // gateway op 8, which matches a prefix; discord.js documents a prefix. The test guild matched the start
+  // of the username in either case, never its middle (2026-12-29); a nickname is taken to be the same.
+  // Registered before /members/:userId, which would otherwise answer "search" as a user id.
   rest.route(
     "GET",
     "/guilds/:guildId/members/search",
@@ -150,16 +189,19 @@ export function registerMemberRoutes(
       const guild = guildOf(req);
       if (!guild) return unknownGuild();
       const query = req.query.get("query");
-      const limit = limitOf(req);
-      if (query === null || !limit) return respond.invalidFormBody();
-      const prefix = query.toLowerCase();
+      const malformed = formError([
+        ...requiredText(["query"], query, 1, 100),
+        ...limitProblems(req.query, 1000),
+      ]);
+      if (malformed) return malformed;
+      const prefix = query!.toLowerCase();
       const matches = (name: string | null | undefined) =>
         !!name && name.toLowerCase().startsWith(prefix);
       return respond.json(
         [...guild.members.values()]
           .filter((m) => matches(m.user.username) || matches(m.nick))
           .sort(byId)
-          .slice(0, limit),
+          .slice(0, limitOf(req)),
       );
     }),
   );
@@ -171,7 +213,7 @@ export function registerMemberRoutes(
       const guild = guildOf(req);
       if (!guild) return unknownGuild();
       const member = guild.members.get(userOf(req));
-      return member ? respond.json(member) : unknownMember();
+      return member ? respond.json(member) : unknownMember(userOf(req));
     }),
   );
 
@@ -182,8 +224,6 @@ export function registerMemberRoutes(
       const guild = guildOf(req);
       if (!guild) return unknownGuild();
       const userId = userOf(req);
-      const member = guild.members.get(userId);
-      if (!member) return unknownMember();
       const body = (req.body ?? {}) as Record<string, unknown>;
       // By name, because discord.js's timeouts carry a `communicationDisabledUntil` Discord ignores.
       const self = userId === bot;
@@ -203,6 +243,8 @@ export function registerMemberRoutes(
         ...tooLong(["bio"], body.bio, 300),
       ]);
       if (malformed) return malformed;
+      const member = guild.members.get(userId);
+      if (!member) return unknownMember(userId);
 
       if ("nick" in body) {
         // Your own nickname through @me needs CHANGE_NICKNAME; through an id, even the bot's own,
@@ -216,7 +258,6 @@ export function registerMemberRoutes(
       }
       if ("roles" in body) {
         const roles = (body.roles as string[] | null) ?? [];
-        if (roles.some((id) => !guild.roles.has(id))) return unknownRole();
         // "A bot can grant roles to other users that are of a lower position than its own highest role."
         const changed = [
           ...roles.filter((id) => !member.roles.includes(id)),
@@ -224,9 +265,13 @@ export function registerMemberRoutes(
         ];
         if (
           !botHas(guild, Permission.ManageRoles) ||
-          changed.some((id) => !canHandOut(guild, bot, guild.roles.get(id)!))
+          changed.some((id) => {
+            const role = guild.roles.get(id);
+            return role && !canHandOut(guild, bot, role);
+          })
         )
           return respond.missingPermissions();
+        if (roles.some((id) => !guild.roles.has(id))) return unknownRole();
       }
       if ("communication_disabled_until" in body) {
         // "Will throw a 403 error if the user has the ADMINISTRATOR permission or is the owner."
@@ -244,9 +289,9 @@ export function registerMemberRoutes(
 
       // Voice: mute needs MUTE_MEMBERS, deaf DEAFEN_MEMBERS, channel_id MOVE_MEMBERS plus CONNECT
       // to the target (null disconnects). Each "will throw a 400 error if the user is not in a
-      // voice channel": the test guild gave 40032, before looking at the channel, and 10003 for an
-      // unknown channel and 50024 for a text one, all as 400 (2026-12-29). Checking permissions
-      // first is inferred.
+      // voice channel": the test guild gave 40032, before looking at the permissions or the channel,
+      // and 10003 for an unknown channel and 50024 for a text one, all as 400. Disconnecting someone
+      // who isn't in voice is 200 (2026-12-29).
       const voiceFields = {
         mute: Permission.MuteMembers,
         deaf: Permission.DeafenMembers,
@@ -255,14 +300,19 @@ export function registerMemberRoutes(
       const voiceChange = Object.entries(voiceFields).filter(
         ([key]) => key in body,
       );
-      if (voiceChange.some(([, needed]) => !botHas(guild, needed)))
-        return respond.missingPermissions();
-      if (voiceChange.length > 0 && !voiceStateOf(mock, guild, userId))
+      if (
+        voiceChange.some(
+          ([key]) => key !== "channel_id" || body[key] !== null,
+        ) &&
+        !voiceStateOf(mock, guild, userId)
+      )
         return respond.error(
           400,
           40032,
           "Target user is not connected to voice.",
         );
+      if (voiceChange.some(([, needed]) => !botHas(guild, needed)))
+        return respond.missingPermissions();
       const target = body.channel_id as string | null | undefined;
       if (target) {
         const channel = state.channels.get(target);
@@ -273,11 +323,7 @@ export function registerMemberRoutes(
           channel.type !== ChannelType.GuildVoice &&
           channel.type !== ChannelType.GuildStageVoice
         )
-          return respond.error(
-            400,
-            50024,
-            "Cannot execute action on this channel type",
-          );
+          return respond.wrongChannelType();
         const denied = mock.checkBotPerms(channel, Permission.Connect, {
           unconnected: true,
         });
@@ -313,7 +359,7 @@ export function registerMemberRoutes(
       // Moving someone where they already are answers 200 and tells nobody (test guild, 2026-12-29).
       const moves =
         target !== undefined &&
-        target !== voiceStateOf(mock, guild, userId)?.channel_id;
+        target !== (voiceStateOf(mock, guild, userId)?.channel_id ?? null);
       if (moves || "mute" in body || "deaf" in body)
         setVoiceState(mock, guild, userId, {
           channelId: target,
@@ -406,10 +452,13 @@ export function registerMemberRoutes(
     authed((req) => {
       const guild = guildOf(req);
       if (!guild) return unknownGuild();
-      const member = guild.members.get(req.params.userId!);
-      if (!member) return unknownMember();
+      const userId = req.params.userId!;
+      if (!state.users.has(userId)) return respond.unknownUser();
       const role = guild.roles.get(req.params.roleId!);
-      if (!role) return unknownRole();
+      // Nobody holds or loses @everyone.
+      if (!role || role.id === guild.id) return unknownRole();
+      const member = guild.members.get(userId);
+      if (!member) return unknownMember(userId);
       if (
         !botHas(guild, Permission.ManageRoles) ||
         !canHandOut(guild, bot, role)
@@ -439,10 +488,16 @@ export function registerMemberRoutes(
       const guild = guildOf(req);
       if (!guild) return unknownGuild();
       const userId = req.params.userId!;
-      if (!guild.members.has(userId)) return unknownMember();
-      if (!botHas(guild, Permission.KickMembers) || !above(guild, userId))
+      if (!state.users.has(userId)) return respond.unknownUser();
+      const isMember = guild.members.has(userId);
+      if (
+        !botHas(guild, Permission.KickMembers) ||
+        (isMember && !above(guild, userId))
+      )
         return respond.missingPermissions();
-      kickMember(mock, guild, state.requireUser(userId), bot, reasonOf(req));
+      // Kicking someone who isn't there is a success, and does nothing.
+      if (isMember)
+        kickMember(mock, guild, state.requireUser(userId), bot, reasonOf(req));
       return respond.noContent();
     }),
   );
@@ -454,21 +509,27 @@ export function registerMemberRoutes(
       const guild = guildOf(req);
       if (!guild) return unknownGuild();
       const userId = req.params.userId!;
+      // docs.discord.food Create Guild Ban: `delete_message_seconds` "0-604800, default 0" deletes
+      // "previous messages sent by the banned user".
+      const body = (req.body ?? {}) as RESTPutAPIGuildBanJSONBody;
+      const malformed = formError([
+        ...outOfRange(
+          ["delete_message_seconds"],
+          body.delete_message_seconds,
+          0,
+          604_800,
+        ),
+        ...outOfRange(["delete_message_days"], body.delete_message_days, 0, 7),
+      ]);
+      if (malformed) return malformed;
       const user = state.users.get(userId);
-      if (!user) return respond.error(404, 10013, "Unknown User");
+      if (!user) return respond.unknownUser();
       if (
         !botHas(guild, Permission.BanMembers) ||
         (guild.members.has(userId) && !above(guild, userId))
       )
         return respond.missingPermissions();
-      // docs.discord.food Create Guild Ban: `delete_message_seconds` "0-604800, default 0" deletes
-      // "previous messages sent by the banned user". Out of range answering 50035 is inferred.
-      const seconds = Number(
-        (req.body as RESTPutAPIGuildBanJSONBody | undefined)
-          ?.delete_message_seconds ?? 0,
-      );
-      if (!Number.isInteger(seconds) || seconds < 0 || seconds > 604_800)
-        return respond.invalidFormBody();
+      const seconds = Number(body.delete_message_seconds ?? 0);
       banUser(mock, guild, user, bot, reasonOf(req), seconds);
       return respond.noContent();
     }),
@@ -483,7 +544,10 @@ export function registerMemberRoutes(
       if (!botHas(guild, Permission.BanMembers))
         return respond.missingPermissions();
       const ban = guild.bans.get(req.params.userId!);
-      if (!ban) return unknownBan();
+      if (!ban)
+        return state.users.has(req.params.userId!)
+          ? unknownBan()
+          : unknownMember(req.params.userId!);
       guild.bans.delete(req.params.userId!);
       announceBan(mock, guild, GatewayDispatchEvents.GuildBanRemove, ban);
       recordAudit(mock, guild, {
@@ -499,8 +563,8 @@ export function registerMemberRoutes(
   // Bulk Guild Ban (#bulk-guild-ban, deprecated for /bulk-ban/v2, which discord.js 14 doesn't
   // call): BAN_MEMBERS and MANAGE_GUILD, at most 200 ids. A ban fails "if the user is already
   // banned, the user has a higher role than the current user, the user is the owner of the
-  // guild, or the user is the current user"; none banned is 500000. The HTTP status for 500000,
-  // and 10013 for an id that names no user, are inferred, not checked.
+  // guild, or the user is the current user"; none banned, or none asked for, is 500000 (test
+  // guild, 2026-12-29).
   rest.route(
     "POST",
     "/guilds/:guildId/bulk-ban",
@@ -512,15 +576,25 @@ export function registerMemberRoutes(
         delete_message_seconds?: number;
       };
       const ids = body.user_ids;
-      if (!Array.isArray(ids) || ids.length === 0 || ids.length > 200)
-        return respond.invalidFormBody();
+      const malformed = formError([
+        ...(ids == null
+          ? [{ path: ["user_ids"], ...REQUIRED }]
+          : tooLong(["user_ids"], ids, 200)),
+        ...outOfRange(
+          ["delete_message_seconds"],
+          body.delete_message_seconds,
+          0,
+          604_800,
+        ),
+      ]);
+      if (malformed) return malformed;
       if (!botHas(guild, Permission.BanMembers | Permission.ManageGuild))
         return respond.missingPermissions();
       if ((body.delete_message_seconds ?? 0) > 0)
         return rest.gap("bulk ban with delete_message_seconds");
       const banned: string[] = [];
       const failed: string[] = [];
-      for (const id of ids) {
+      for (const id of ids!) {
         const user = state.users.get(id);
         if (
           !user ||
@@ -562,6 +636,8 @@ export function registerMemberRoutes(
     authed((req) => {
       const guild = guildOf(req);
       if (!guild) return unknownGuild();
+      const malformed = formError(limitProblems(req.query, 1000));
+      if (malformed) return malformed;
       if (!canReadBans(guild)) return respond.missingPermissions();
       // "Users will always be returned in ascending order by user.id. If both before and after are
       // provided, only before is respected."
@@ -578,8 +654,7 @@ export function registerMemberRoutes(
   );
 
   // topics/permissions#permission-hierarchy: "A bot can edit roles of a lower position than its
-  // highest role, but it can only grant permissions it has to those roles." The 50013 for either
-  // is inferred, not checked.
+  // highest role, but it can only grant permissions it has to those roles."
   const grantable = (guild: GuildRecord, permissions: unknown) =>
     permissions == null ||
     botHas(guild, BigInt(permissions as string | number));
@@ -590,12 +665,26 @@ export function registerMemberRoutes(
     "colors",
     "hoist",
     "mentionable",
+    "icon",
+    "unicode_emoji",
   ];
+  /** A null in an edit puts the default back. That `mentionable` goes as `hoist` does is inferred. */
+  const roleDefaults = {
+    name: "new role",
+    hoist: false,
+    mentionable: false,
+  };
+  const roleSettings = (body: Record<string, unknown>) =>
+    Object.fromEntries(
+      Object.entries(roleDefaults).flatMap(([key, unset]) =>
+        body[key] === undefined ? [] : [[key, body[key] ?? unset]],
+      ),
+    );
   // Either names both on the role, on create and on edit (test guild, 2026-12-26). `colors` winning
-  // over `color`, and a null one changing nothing, are inferred.
+  // over `color` is inferred. A null `color` takes the color away (2026-12-29).
   const roleColors = ({ color, colors }: Record<string, unknown>) => {
     const given = (colors ??
-      (color == null ? undefined : { primary_color: color })) as
+      (color === undefined ? undefined : { primary_color: color ?? 0 })) as
       | Partial<APIRole["colors"]>
       | undefined;
     if (!given) return {};
@@ -678,7 +767,8 @@ export function registerMemberRoutes(
         id?: string;
         position?: number | null;
       }[]) {
-        if (!entry.id || !guild.roles.has(entry.id)) return unknownRole();
+        // A role that isn't there is left out, not refused (test guild, 2026-12-29).
+        if (!entry.id || !guild.roles.has(entry.id)) continue;
         if (entry.position != null) moves.set(entry.id, entry.position);
       }
       const wanted = ({ id, position }: APIRole) => ({
@@ -720,21 +810,22 @@ export function registerMemberRoutes(
       const body = (req.body ?? {}) as Record<string, unknown>;
       const other = Object.keys(body).find((key) => !ROLE_FIELDS.includes(key));
       if (other) return rest.gap(`create role with ${other}`);
+      const invalid = formError(roleProblems(body));
+      if (invalid) return invalid;
       if (
         !botHas(guild, Permission.ManageRoles) ||
         !grantable(guild, body.permissions)
       )
         return respond.missingPermissions();
-      const invalid = formError(roleProblems(body));
-      if (invalid) return invalid;
+      const extras = roleExtras(body);
+      if (extras) return extras;
       const everyone = guild.roles.get(guild.id)!;
-      const { color: _, colors: __, ...settings } = body;
       const role: APIRole = {
         ...everyone,
-        ...settings,
+        name: roleDefaults.name,
+        ...roleSettings(body),
         ...roleColors(body),
         id: snowflake(),
-        name: (body.name as string | undefined) ?? "new role",
         permissions: String(body.permissions ?? everyone.permissions),
         position: 1,
       };
@@ -759,21 +850,23 @@ export function registerMemberRoutes(
       const body = (req.body ?? {}) as Record<string, unknown>;
       const other = Object.keys(body).find((key) => !ROLE_FIELDS.includes(key));
       if (other) return rest.gap(`modify role ${other}`);
+      const invalid = formError(roleProblems(body));
+      if (invalid) return invalid;
       if (
         !botHas(guild, Permission.ManageRoles) ||
         !canReach(guild, bot, role) ||
         !grantable(guild, body.permissions)
       )
         return respond.missingPermissions();
-      const invalid = formError(roleProblems(body));
-      if (invalid) return invalid;
-      const { permissions, color: _, colors: __, ...changes } = body;
+      const extras = roleExtras(body);
+      if (extras) return extras;
+      const { permissions } = body;
       editRole(
         mock,
         guild,
         role,
         {
-          ...changes,
+          ...roleSettings(body),
           ...roleColors(body),
           ...(permissions == null ? {} : { permissions: String(permissions) }),
         },
@@ -783,8 +876,8 @@ export function registerMemberRoutes(
     }),
   );
 
-  // Delete Guild Role: 204, fires GUILD_ROLE_DELETE. @everyone can't be deleted; 50028 Invalid
-  // Role is the code table's closest entry, so the pairing is inferred.
+  // Delete Guild Role: 204, fires GUILD_ROLE_DELETE. @everyone can't be deleted:
+  // 50028 Invalid Role.
   rest.route(
     "DELETE",
     "/guilds/:guildId/roles/:roleId",
@@ -812,7 +905,7 @@ export function registerMemberRoutes(
   // Members; `days` 1-30, 7 by default; members with no roles, or only roles in `include_roles`,
   // who haven't been seen for `days`. Begin Prune fires GUILD_MEMBER_REMOVE for each, and `pruned`
   // is null when compute_prune_count is false. Inferred, not checked: "seen" is the member's
-  // `inactiveDays` from the World (everyone else was seen just now), 50035 for days out of range,
+  // `inactiveDays` from the World (everyone else was seen just now),
   // and one MEMBER_PRUNE audit log entry. The PRUNE_REQUIRES_ADMIN feature isn't modelled, and a
   // role at or above the bot's in `include_roles` is a Gap.
   const prunable = (guild: GuildRecord, days: number, include: string[]) => {
@@ -830,12 +923,15 @@ export function registerMemberRoutes(
     run: (guild: GuildRecord, days: number, include: string[]) => RestResponse,
   ) => {
     const guild = guildOf(req);
-    if (!guild) return respond.error(404, 10004, "Unknown Guild");
+    if (!guild) return unknownGuild();
+    const malformed = formError([
+      ...outOfRange(["days"], days, 1, 30),
+      ...include.flatMap((id, i) => idProblems(["include_roles", i], id)),
+    ]);
+    if (malformed) return malformed;
     if (!botHas(guild, Permission.ManageGuild | Permission.KickMembers))
       return respond.missingPermissions();
-    const n = days === undefined ? 7 : Number(days);
-    if (!Number.isInteger(n) || n < 1 || n > 30)
-      return respond.invalidFormBody();
+    const n = Number(days ?? 7);
     if (
       include.some((id) => {
         const role = guild.roles.get(id);

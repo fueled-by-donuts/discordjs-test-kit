@@ -96,14 +96,20 @@ it("marks a template out of sync once the guild changes, and in sync again after
   const guild = await botIn(Permission.ManageGuild);
   const template = await guild.createTemplate("Starter");
   mock.createTextChannel(mock.state.requireGuild(guild.id), "rules");
-  const stale = await client.fetchGuildTemplate(template.code);
+  // By its code alone, Discord never says whether a template is out of sync.
+  const byCode = await client.fetchGuildTemplate(template.code);
+  const stale = (await guild.fetchTemplates()).first()!;
   const wasUnsynced = stale.unSynced;
 
   // Act
   const synced = await stale.sync();
 
   // Assert
-  expect([wasUnsynced, synced.unSynced]).toEqual([true, false]);
+  expect([byCode.unSynced, wasUnsynced, synced.unSynced]).toEqual([
+    false,
+    true,
+    false,
+  ]);
   expect(synced.serializedGuild.channels?.map((c) => c.name)).toEqual([
     "general",
     "rules",

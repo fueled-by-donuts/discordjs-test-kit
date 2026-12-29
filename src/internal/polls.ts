@@ -6,6 +6,7 @@ import {
   type APIMessage,
   type APIUser,
 } from "discord-api-types/v10";
+import { formError, limitProblems, outOfRange } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { respond, type RestHandler } from "./rest.js";
 
@@ -169,9 +170,11 @@ export function registerPollRoutes(
     state.messages.get(channelId)?.find((m) => m.id === messageId);
 
   // End Poll: the bot's own poll only (what Discord answers for someone else's isn't documented, so
-  // it's a Gap); 520006 for a message without one; 520001 once ended (pairing inferred). Ending
-  // finalizes the results, fires MESSAGE_UPDATE and posts the POLL_RESULT message, whose
-  // victor_* fields are left out on a tie (inferred).
+  // it's a Gap); 520006 for a message without one; 520001 once ended. Ending
+  // finalizes the results, with a count for every answer, fires MESSAGE_UPDATE and posts the POLL_RESULT
+  // message, whose victor_* fields are left out on a tie (inferred; checked without a vote). Discord does
+  // that some seconds after it answers, with the results not final yet (test guild, 2026-12-29); here they
+  // are final at once.
   rest.route(
     "POST",
     "/channels/:channelId/polls/:messageId/expire",
@@ -190,7 +193,17 @@ export function registerPollRoutes(
       if (ended(poll)) return respond.error(400, 520001, "Poll expired");
       poll.expiry = new Date().toISOString();
       recount(mock, message);
-      poll.results!.is_finalized = true;
+      poll.results = {
+        is_finalized: true,
+        answer_counts: poll.answers.map(
+          ({ answer_id: id }) =>
+            poll.results!.answer_counts.find((count) => count.id === id) ?? {
+              id,
+              count: 0,
+              me_voted: false,
+            },
+        ),
+      };
       mock.gateway.dispatchMessage("MESSAGE_UPDATE", message);
       const counts = poll.results!.answer_counts;
       const total = counts.reduce((n, c) => n + c.count, 0);
@@ -222,7 +235,7 @@ export function registerPollRoutes(
                     },
                   ]
                 : []),
-            ],
+            ].map((field) => ({ ...field, inline: false })),
           },
         ],
       });
@@ -255,10 +268,15 @@ export function registerPollRoutes(
       if (denied) return denied;
       const message = find(channel.id, req.params.messageId!);
       if (!message) return respond.error(404, 10008, "Unknown Message");
-      if (!message.poll) return rest.gap("voters of a message without a poll");
+      const malformed = formError([
+        ...outOfRange(["answer_id"], req.params.answerId, 1, 10, "int32"),
+        ...limitProblems(req.query, 100),
+      ]);
+      if (malformed) return malformed;
+      if (!message.poll) return respond.error(404, 10102, "Unknown poll");
       const answerId = Number(req.params.answerId);
       const after = req.query.get("after");
-      const limit = Math.min(Number(req.query.get("limit") ?? 25), 100);
+      const limit = Number(req.query.get("limit") ?? 25);
       const users = [...(state.pollVotes.get(message.id) ?? new Map())]
         .filter(([, ids]) => (ids as number[]).includes(answerId))
         .map(([userId]) => state.requireUser(userId as string))

@@ -261,7 +261,10 @@ export function commandProblems(command: Fields, path: Path = []): Problem[] {
       ? []
       : description
         ? tooLong([...path, "description"], description, 100)
-        : [{ path: [...path, "description"], ...REQUIRED }]),
+        : // Without a name either, the test guild named only that (2026-12-29).
+          name == null
+          ? []
+          : [{ path: [...path, "description"], ...REQUIRED }]),
     ...(isChat ? optionsShape(path, command.options, OPTION_TYPES) : []),
     ...(permissions == null || /^\d+$/.test(String(permissions))
       ? []

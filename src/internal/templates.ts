@@ -1,5 +1,5 @@
 import { ChannelType, OverwriteType } from "discord-api-types/v10";
-import { lengthOf } from "./limits.js";
+import { formError, requiredText, tooLong } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, guildPayload, Permission } from "./payloads.js";
 import { respond, type RestHandler } from "./rest.js";
@@ -11,12 +11,12 @@ import type { DiscordState, GuildRecord, TemplateRecord } from "./state.js";
 // APITemplateSerializedSourceGuild (the snapshot has Create Guild's body shape, so roles and
 // channels carry placeholder ids) and its error codes 10057 UnknownGuildTemplate and 30031
 // GuildAlreadyHasTemplate. The contract run checks 50013 without Manage Server and an unknown
-// code's 404 and 10057 nightly. Inferred, not checked: the code format, 50035 for a bad name or
-// description, the status of 30031, `is_dirty` being null rather than false while in sync, member
-// overwrites being left out of the snapshot, and which role and channel fields it keeps.
+// code's 404 and 10057 nightly. A bad name or description is 50035 before either, `is_dirty` is null while
+// in sync, and Get says null all the time (test guild, 2026-12-29). Inferred, not checked: the code
+// format, member overwrites being left out of the snapshot, and which role and channel fields it keeps.
 
 const unknownTemplate = () =>
-  respond.error(404, 10057, "Unknown Guild Template");
+  respond.error(404, 10057, "Unknown server template");
 const CODE_CHARS =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 /** Twelve characters, like the docs' example; Discord documents no format. */
@@ -144,14 +144,16 @@ export function registerTemplateRoutes(
       return { refused: unknownTemplate() };
     return { template };
   };
-  const badText = (body: { name?: unknown; description?: unknown }) =>
-    (body.name !== undefined &&
-      (typeof body.name !== "string" ||
-        lengthOf(body.name) < 1 ||
-        lengthOf(body.name) > 100)) ||
-    (body.description != null &&
-      (typeof body.description !== "string" ||
-        lengthOf(body.description) > 120));
+  const textError = (
+    body: { name?: unknown; description?: unknown },
+    creating = false,
+  ) =>
+    formError([
+      ...(body.name === undefined && !creating
+        ? []
+        : requiredText(["name"], body.name, 1, 100)),
+      ...tooLong(["description"], body.description, 120),
+    ]);
 
   rest.route(
     "GET",
@@ -159,7 +161,7 @@ export function registerTemplateRoutes(
     authed((req) => {
       const template = state.templates.get(req.params.code!);
       return template
-        ? respond.json(templatePayload(state, template))
+        ? respond.json({ ...templatePayload(state, template), is_dirty: null })
         : unknownTemplate();
     }),
   );
@@ -179,14 +181,14 @@ export function registerTemplateRoutes(
     "POST",
     "/guilds/:guildId/templates",
     authed((req) => {
-      const { refused, guild } = managed(req.params.guildId!);
-      if (refused) return refused;
       const body = (req.body ?? {}) as {
         name?: unknown;
         description?: unknown;
       };
-      if (body.name === undefined || badText(body))
-        return respond.invalidFormBody();
+      const malformed = textError(body, true);
+      if (malformed) return malformed;
+      const { refused, guild } = managed(req.params.guildId!);
+      if (refused) return refused;
       if (templateOf(guild!.id))
         return respond.error(
           400,
@@ -231,16 +233,17 @@ export function registerTemplateRoutes(
     "PATCH",
     "/guilds/:guildId/templates/:code",
     authed((req) => {
+      const body = (req.body ?? {}) as {
+        name?: unknown;
+        description?: unknown;
+      };
+      const malformed = textError(body);
+      if (malformed) return malformed;
       const { refused, template } = managedTemplate(
         req.params.guildId!,
         req.params.code!,
       );
       if (refused) return refused;
-      const body = (req.body ?? {}) as {
-        name?: unknown;
-        description?: unknown;
-      };
-      if (badText(body)) return respond.invalidFormBody();
       if (body.name !== undefined) template!.name = body.name as string;
       if (body.description !== undefined)
         template!.description = body.description as string | null;

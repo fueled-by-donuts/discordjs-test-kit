@@ -2,12 +2,13 @@ import { componentMeaning, componentShape } from "./component-rules.js";
 import { isUnicodeEmoji } from "./emojis.js";
 import {
   badLength,
+  lengthOf,
   listOf,
+  notOneOf,
   outOfRange,
+  type Problem,
   REQUIRED,
   tooLong,
-  type Problem,
-  lengthOf,
 } from "./limits.js";
 import { urlProblem, WEB } from "./urls.js";
 
@@ -23,6 +24,7 @@ interface MessageBody {
     question?: { text?: unknown };
     answers?: Answer[];
     duration?: unknown;
+    layout_type?: unknown;
   } | null;
 }
 interface Embed {
@@ -179,6 +181,18 @@ function pollProblems(poll: NonNullable<MessageBody["poll"]>): Problem[] {
   });
   problems.push(
     ...outOfRange(["poll", "duration"], poll.duration, 1, 32 * 24, "int32"),
+    ...(poll.layout_type == null || Number(poll.layout_type) === 1
+      ? []
+      : [
+          notOneOf(["poll", "layout_type"], [1]),
+          ...outOfRange(
+            ["poll", "layout_type"],
+            poll.layout_type,
+            1,
+            1,
+            "int32",
+          ),
+        ]),
   );
   if (problems.length) return problems;
   if (answers.some(({ poll_media: media }) => media?.text == null))
@@ -214,6 +228,31 @@ function pollProblems(poll: NonNullable<MessageBody["poll"]>): Problem[] {
   );
 }
 
+const lengthsOf = (...texts: unknown[]) =>
+  texts.reduce<number>((n, text) => n + lengthOf(text), 0);
+/** The text an embed shows besides its fields. */
+const ownText = ({ title, description, footer, author }: Embed) =>
+  lengthsOf(title, description, footer?.text, author?.name);
+const fieldsOf = ({ fields }: Embed) => (Array.isArray(fields) ? fields : []);
+
+/** Embeds over 6000 characters in all. The test guild then named nothing else in them (2026-12-29). */
+const tooMuchText = (embeds: Embed[]): Problem[] =>
+  embeds.reduce(
+    (n, embed) =>
+      n +
+      ownText(embed) +
+      lengthsOf(...fieldsOf(embed).flatMap((f) => [f?.name, f?.value])),
+    0,
+  ) > 6000
+    ? [
+        {
+          path: ["embeds"],
+          code: "MAX_EMBED_SIZE_EXCEEDED",
+          message: "Embed size exceeds maximum size of 6000",
+        },
+      ]
+    : [];
+
 /**
  * What Discord refuses in a message body; `v2` when the message has, or gets, IS_COMPONENTS_V2.
  * It names what's wrong with each field first, and only then what's wrong with the whole.
@@ -223,31 +262,26 @@ export function messageProblems(body: MessageBody, v2: boolean): Problem[] {
   const embeds: Embed[] = listOf(["embeds"], body.embeds, problems, {
     max: 10,
   });
+  const oversized = tooMuchText(embeds);
   problems.push(
-    ...embeds.flatMap((embed, i) => embedProblems(embed, ["embeds", i])),
+    ...(oversized.length
+      ? oversized
+      : embeds.flatMap((embed, i) => embedProblems(embed, ["embeds", i]))),
     ...(body.poll ? pollProblems(body.poll) : []),
     ...componentShape(body.components, v2),
   );
   if (problems.length) return problems;
   problems.push(...componentMeaning(body.components, v2));
-  const lengthsOf = (...texts: unknown[]) =>
-    texts.reduce<number>((n, text) => n + lengthOf(text), 0);
-  let total = 0;
   embeds.forEach((embed, i) => {
-    const { title, description, footer, author, image, thumbnail } = embed;
-    const fields = Array.isArray(embed.fields) ? embed.fields : [];
-    const text = lengthsOf(title, description, footer?.text, author?.name);
-    total += text + lengthsOf(...fields.flatMap((f) => [f.name, f.value]));
     // A color, a timestamp or a url alone shows nothing. A picture does, even one that names no file
     // (test guild, 2026-12-26).
-    if (!text && !fields.length && !image?.url && !thumbnail?.url)
+    if (
+      !ownText(embed) &&
+      !fieldsOf(embed).length &&
+      !embed.image?.url &&
+      !embed.thumbnail?.url
+    )
       problems.push({ path: ["embeds", i, "description"], ...REQUIRED });
   });
-  if (total > 6000)
-    problems.push({
-      path: ["embeds"],
-      code: "MAX_EMBED_SIZE_EXCEEDED",
-      message: "Embed size exceeds maximum size of 6000",
-    });
   return problems;
 }

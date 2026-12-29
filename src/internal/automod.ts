@@ -4,6 +4,7 @@ import {
   AutoModerationRuleEventType,
   AutoModerationRuleKeywordPresetType,
   AutoModerationRuleTriggerType,
+  ChannelType,
   GatewayDispatchEvents,
   GatewayIntentBits,
   MessageType,
@@ -17,10 +18,11 @@ import {
   badLength,
   formError,
   notInEnum,
+  notOneOf,
   outOfRange,
+  type Problem,
   REQUIRED,
   tooLong,
-  type Problem,
 } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, Permission } from "./payloads.js";
@@ -42,7 +44,7 @@ import type { GuildRecord } from "./state.js";
 // Modelled: KEYWORD and MENTION_SPAM rules on messages members send, with BLOCK_MESSAGE,
 // SEND_ALERT_MESSAGE and TIMEOUT. SPAM and KEYWORD_PRESET rules are kept and answered as the test
 // guild did on 2026-12-29, but no message trips one: Discord publishes neither its word lists nor
-// what it counts as spam. MEMBER_PROFILE rules, the MEMBER_UPDATE event, BLOCK_MEMBER_INTERACTION and members editing messages are Gaps or not
+// what it counts as spam. MEMBER_PROFILE rules are a Gap, and members editing messages isn't
 // modelled. Nobody is exempt beyond the rule's exempt roles and channels; whether Discord exempts
 // admins is undocumented (inferred, not checked).
 
@@ -70,18 +72,31 @@ const METADATA: Partial<
     allow_list: [],
   },
   [AutoModerationRuleTriggerType.MentionSpam]: {
+    mention_total_limit: 0,
     mention_raid_protection_enabled: false,
   },
 };
 
-/** What Discord stores of the metadata sent: nothing for a SPAM rule, whatever it holds. */
+/** What Discord stores of the metadata sent: the fields a rule of its type has, so none for a SPAM rule. */
 const stored = (
   triggerType: AutoModerationRuleTriggerType,
   sent: Partial<Rule["trigger_metadata"]> | null | undefined,
-): Rule["trigger_metadata"] =>
-  triggerType === AutoModerationRuleTriggerType.Spam
-    ? {}
-    : { ...METADATA[triggerType], ...sent };
+): Rule["trigger_metadata"] => ({
+  ...METADATA[triggerType],
+  ...Object.fromEntries(
+    Object.entries(sent ?? {}).filter(
+      ([field]) => field in (METADATA[triggerType] ?? {}),
+    ),
+  ),
+});
+
+/** The actions as Discord stores them: a timeout without a length is one of 0 seconds. */
+const storedActions = (actions: APIAutoModerationAction[]) =>
+  actions.map((action) =>
+    action.type === AutoModerationActionType.Timeout
+      ? { ...action, metadata: { duration_seconds: 0, ...action.metadata } }
+      : action,
+  );
 
 /**
  * The rule as Create answers and announces it: a Block Message action's metadata also has
@@ -167,7 +182,8 @@ function keywordMatch(rule: Rule, content: string) {
 /** MENTION_SPAM: more unique user and role mentions than mention_total_limit. */
 function mentionMatch(rule: Rule, content: string) {
   const mentions = new Set(content.match(/<@[!&]?\d+>/g) ?? []);
-  const limit = rule.trigger_metadata.mention_total_limit ?? Infinity;
+  // That 0, which Discord stores for a rule without a limit, blocks nothing is inferred.
+  const limit = rule.trigger_metadata.mention_total_limit || Infinity;
   return mentions.size > limit ? { keyword: null, matched: null } : undefined;
 }
 
@@ -330,8 +346,7 @@ const badRegex = (pattern: string): Problem => ({
 
 /**
  * A rule body's problem: a Gap for what isn't modelled, 50035 for what Discord refuses. The names it
- * gives the problems are the test guild's of 2026-12-29; for a list or an entry that's too long, an
- * alert channel and a timeout's length they're inferred.
+ * gives the problems are the test guild's of 2026-12-29; for a list that's too long they're inferred.
  */
 function invalid(
   mock: DiscordMock,
@@ -351,15 +366,15 @@ function invalid(
     ]);
   if (!(triggerType in MAX_PER_GUILD))
     return rest.gap(`an AutoMod rule with trigger_type ${triggerType}`);
-  if (
-    body.event_type !== undefined &&
-    body.event_type !== AutoModerationRuleEventType.MessageSend
-  )
-    return rest.gap(`an AutoMod rule with event_type ${body.event_type}`);
   const meta = body.trigger_metadata ?? {};
   const at = (field: string) => ["trigger_metadata", field];
   const problems: Problem[] = [
-    ...(body.name === undefined ? [] : badLength(["name"], body.name, 1, 100)),
+    ...(body.name === null ? [{ path: ["name"], ...REQUIRED }] : []),
+    ...tooLong(["name"], body.name, 100),
+    ...(body.event_type === undefined ||
+    typeof AutoModerationRuleEventType[body.event_type] === "string"
+      ? []
+      : [notInEnum("event_type", body.event_type)]),
     ...tooLong(["exempt_roles"], body.exempt_roles ?? [], 20),
     ...tooLong(["exempt_channels"], body.exempt_channels ?? [], 50),
     ...(body.actions === undefined
@@ -375,7 +390,9 @@ function invalid(
     const list = meta[field] ?? [];
     problems.push(
       ...tooLong(at(field), list, length),
-      ...list.flatMap((item, i) => tooLong([...at(field), i], item, chars)),
+      ...list.flatMap((item, i) =>
+        badLength([...at(field), i], item, 1, chars),
+      ),
     );
   }
   if (triggerType === AutoModerationRuleTriggerType.MentionSpam)
@@ -401,25 +418,50 @@ function invalid(
   }
   for (const [i, action] of (body.actions ?? []).entries()) {
     const path = ["actions", i, "metadata"];
-    if (action.type === AutoModerationActionType.BlockMemberInteraction)
-      return rest.gap("the BLOCK_MEMBER_INTERACTION AutoMod action");
+    if (typeof AutoModerationActionType[action.type] !== "string")
+      problems.push({
+        path: ["actions", i],
+        code: "UNION_TYPE_CHOICES",
+        message: 'Value of field "type" must be one of (1, 2, 3, 4).',
+      });
     if (action.type === AutoModerationActionType.BlockMessage)
       problems.push(
         ...tooLong(
           [...path, "custom_message"],
           action.metadata?.custom_message,
-          150,
+          300,
         ),
       );
     if (action.type === AutoModerationActionType.SendAlertMessage) {
-      const target = mock.state.channels.get(action.metadata?.channel_id ?? "");
-      if (!target || !("guild_id" in target) || target.guild_id !== guild.id)
-        return respond.invalidFormBody();
+      const id = action.metadata?.channel_id;
+      const target = mock.state.channels.get(id ?? "");
+      if (id == null)
+        problems.push({ path: [...path, "channel_id"], ...REQUIRED });
+      else if (
+        !target ||
+        !("guild_id" in target) ||
+        target.guild_id !== guild.id
+      )
+        problems.push({
+          path,
+          code: "INVALID_AUTO_MODERATION_CHANNEL_FLAG_ACTION",
+          message: "Alert channel id specified no longer exists",
+        });
+      // Checked for a voice channel only.
+      else if (
+        target.type !== ChannelType.GuildText &&
+        target.type !== ChannelType.GuildAnnouncement
+      )
+        problems.push({
+          path,
+          code: "INVALID_AUTO_MODERATION_CHANNEL_FLAG_ACTION_TYPE",
+          message: "Alert channel type not allowed",
+        });
     }
     if (action.type === AutoModerationActionType.Timeout) {
       const seconds = action.metadata?.duration_seconds ?? 0;
       problems.push(
-        ...outOfRange([...path, "duration_seconds"], seconds, 1, 2419200),
+        ...outOfRange([...path, "duration_seconds"], seconds, 0, 2419200),
       );
       if (
         !(
@@ -430,27 +472,65 @@ function invalid(
         return respond.missingPermissions();
     }
   }
+  const malformed = formError(problems);
+  if (malformed) return malformed;
+  const missing = (
+    ids: string[] | null | undefined,
+    has: (id: string) => boolean,
+  ) => ids?.some((id) => !has(id));
+  if (missing(body.exempt_roles, (id) => guild.roles.has(id)))
+    problems.push({
+      path: ["exempt_roles"],
+      code: "INVALID_AUTO_MODERATION_ROLE_IN_EXEMPTIONS",
+      message: "An exempt role id specified no longer exists",
+    });
+  if (missing(body.exempt_channels, (id) => guild.channelIds.includes(id)))
+    problems.push({
+      path: ["exempt_channels"],
+      code: "INVALID_AUTO_MODERATION_CHANNEL_IN_EXEMPTIONS",
+      message: "An exempt channel id specified no longer exists",
+    });
   return formError(problems);
 }
 
-/** A TIMEOUT action on a rule of a type that can't have one ("can be set up for KEYWORD and MENTION_SPAM"). */
-const noTimeout = (
+/**
+ * What a rule of its type can't have: a TIMEOUT ("can be set up for KEYWORD and MENTION_SPAM"), or the
+ * action and the event of a member's profile. The test guild refused the last two on a KEYWORD rule
+ * (2026-12-29); on the other types they're inferred.
+ */
+const disallowed = (
   triggerType: AutoModerationRuleTriggerType,
-  actions: APIAutoModerationAction[] | undefined,
+  body: Partial<Rule>,
   /** How Discord counts the rule: after those the guild has. */
   index: number,
-) =>
-  (triggerType === AutoModerationRuleTriggerType.Spam ||
-    triggerType === AutoModerationRuleTriggerType.KeywordPreset) &&
-  actions?.some(({ type }) => type === AutoModerationActionType.Timeout)
-    ? formError([
-        {
-          path: ["rules", index],
-          code: "AUTO_MODERATION_ACTION_TYPE_DISALLOWED",
-          message: `Action type ${AutoModerationActionType.Timeout} is not permitted`,
-        },
-      ])
-    : undefined;
+) => {
+  const timesOut =
+    triggerType === AutoModerationRuleTriggerType.Keyword ||
+    triggerType === AutoModerationRuleTriggerType.MentionSpam;
+  const path = ["rules", index];
+  return formError([
+    ...(body.event_type === AutoModerationRuleEventType.MemberUpdate
+      ? [
+          {
+            path,
+            code: "AUTO_MODERATION_EVENT_TYPE_DISALLOWED",
+            message: `Event type ${body.event_type} is not permitted for rule with trigger type ${triggerType}`,
+          },
+        ]
+      : []),
+    ...(body.actions ?? [])
+      .filter(
+        ({ type }) =>
+          type === AutoModerationActionType.BlockMemberInteraction ||
+          (type === AutoModerationActionType.Timeout && !timesOut),
+      )
+      .map(({ type }) => ({
+        path,
+        code: "AUTO_MODERATION_ACTION_TYPE_DISALLOWED",
+        message: `Action type ${type} is not permitted`,
+      })),
+  ]);
+};
 
 /** What the test guild answered for a rule it doesn't have, to get, edit and delete it (2026-12-27). */
 const unknownRule = () => respond.error(404, 0, "404: Not Found");
@@ -502,13 +582,23 @@ export function registerAutoModRoutes(
       const { refused, guild } = guarded(req.params.guildId!);
       if (refused) return refused;
       const body = (req.body ?? {}) as Partial<Rule> & Record<string, unknown>;
-      if (
-        typeof body.name !== "string" ||
-        body.event_type === undefined ||
-        body.trigger_type === undefined ||
-        !Array.isArray(body.actions)
-      )
-        return respond.invalidFormBody();
+      if (body.trigger_type == null)
+        return formError([
+          {
+            path: [],
+            code: "TAG_FIELD_MISSING",
+            message:
+              'Field "trigger_type" is required to determine the model type.',
+          },
+        ]);
+      const missing = formError([
+        // That a missing event_type is told the same way is inferred.
+        ...(["name", "event_type"] as const).flatMap((field) =>
+          body[field] == null ? [{ path: [field], ...REQUIRED }] : [],
+        ),
+        ...(body.actions == null ? badLength(["actions"], [], 1, 5) : []),
+      ]);
+      if (missing) return missing;
       const problem = invalid(mock, guild, body, body.trigger_type);
       if (problem) return problem;
       if (
@@ -528,21 +618,17 @@ export function registerAutoModRoutes(
             message: `Maximum number of rules with trigger type ${body.trigger_type} is ${max}`,
           },
         ]);
-      const disallowed = noTimeout(
-        body.trigger_type,
-        body.actions,
-        rules.length,
-      );
-      if (disallowed) return disallowed;
+      const unfit = disallowed(body.trigger_type, body, rules.length);
+      if (unfit) return unfit;
       const rule: Rule = {
         id: snowflake(),
         guild_id: guild.id,
-        name: body.name,
+        name: body.name!,
         creator_id: state.bot.id,
-        event_type: body.event_type,
+        event_type: body.event_type!,
         trigger_type: body.trigger_type,
         trigger_metadata: stored(body.trigger_type, body.trigger_metadata),
-        actions: body.actions,
+        actions: storedActions(body.actions!),
         enabled: body.enabled ?? false,
         exempt_roles: body.exempt_roles ?? [],
         exempt_channels: body.exempt_channels ?? [],
@@ -574,10 +660,23 @@ export function registerAutoModRoutes(
       if (!rule) return unknownRule();
       const body = (req.body ?? {}) as Partial<Rule> & Record<string, unknown>;
       const problem =
+        (body.trigger_type === undefined ||
+        body.trigger_type === rule.trigger_type
+          ? undefined
+          : formError([
+              notOneOf(["trigger_type"], [rule.trigger_type]),
+              ...outOfRange(
+                ["trigger_type"],
+                body.trigger_type,
+                rule.trigger_type,
+                rule.trigger_type,
+                "int32",
+              ),
+            ])) ??
         invalid(mock, guild, body, rule.trigger_type) ??
-        noTimeout(
+        disallowed(
           rule.trigger_type,
-          body.actions,
+          body,
           rulesIn(mock, guild.id).indexOf(rule),
         );
       if (problem) return problem;
@@ -591,6 +690,8 @@ export function registerAutoModRoutes(
       ] as const;
       for (const key of editable)
         if (body[key] !== undefined) Object.assign(rule, { [key]: body[key] });
+      rule.enabled ??= false;
+      rule.actions = storedActions(rule.actions);
       if (body.trigger_metadata !== undefined)
         rule.trigger_metadata = stored(
           rule.trigger_type,

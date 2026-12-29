@@ -14,21 +14,31 @@ import {
 } from "discord-api-types/v10";
 import {
   formError,
+  idProblems,
+  outOfRange,
+  REQUIRED,
   threadDurationError,
   threadNameError,
   tooLong,
+  notOneOf,
+  limitProblems,
 } from "./limits.js";
 import { newMessage } from "./message-body.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, Permission } from "./payloads.js";
-import { respond, type RestHandler, type RestRequest } from "./rest.js";
+import {
+  respond,
+  type RestHandler,
+  type RestRequest,
+  type RestResponse,
+} from "./rest.js";
 import type { MessageInput } from "./state.js";
 
 // Thread Routes. Sources: discord-api-docs resources/channel (Start Thread from Message, Start
 // Thread without Message, Modify Channel thread params, Add/Remove/Get Thread Member, List Thread
 // Members), topics/threads, topics/permissions, and docs.discord.food/resources/channel. Which JSON
 // code each refusal carries, and its HTTP status, isn't documented per route: the pairings below
-// come from Discord's code table and are inferred, not checked.
+// come from Discord's code table and are inferred, not checked, unless a date says otherwise.
 
 const archivedThread = () => respond.error(400, 50083, "Thread is archived");
 
@@ -97,26 +107,26 @@ export function writeSystemMessage(
   mock.gateway.dispatchMessage("MESSAGE_CREATE", written);
   return written;
 }
-const wrongChannelType = () =>
-  respond.error(400, 50024, "Cannot execute action on this channel type");
-
 /**
- * `applied_tags` problems for a post in `forum`: "limited to 5" (Modify Channel, thread), ids among
- * the forum's available_tags (inferred), and a `moderated` tag needs MANAGE_THREADS ("can only be
- * added to or removed from threads by a member with the MANAGE_THREADS permission"), which the test
- * guild refused a post's own creator with 50001 (2026-12-27). The 50035 code is inferred, not checked.
+ * The tags a post in `forum` gets from `applied_tags`, "limited to 5" (Modify Channel, thread): the
+ * test guild left out a tag the forum doesn't have, and one sent twice (2026-12-29). A `moderated` tag
+ * needs MANAGE_THREADS ("can only be added to or removed from threads by a member with the
+ * MANAGE_THREADS permission"), which it refused a post's own creator with 50001 (2026-12-27).
  */
-function tagsError(
+function appliedTags(
   forum: APIChannel,
-  tags: unknown,
+  sent: unknown,
   before: string[],
   canManage: boolean,
-) {
-  if (!Array.isArray(tags) || tags.length > 5) return respond.invalidFormBody();
+): { refused: RestResponse } | { tags: string[] } {
+  if (!Array.isArray(sent)) return { refused: respond.invalidFormBody() };
+  const tooMany = formError(tooLong(["applied_tags"], sent, 5));
+  if (tooMany) return { refused: tooMany };
   const available =
     "available_tags" in forum ? (forum.available_tags ?? []) : [];
-  if (tags.some((id) => !available.some((t) => t.id === id)))
-    return respond.invalidFormBody();
+  const tags = [...new Set<string>(sent)].filter((id) =>
+    available.some((t) => t.id === id),
+  );
   const changed = [
     ...tags.filter((id) => !before.includes(id)),
     ...before.filter((id) => !tags.includes(id)),
@@ -125,9 +135,26 @@ function tagsError(
     !canManage &&
     changed.some((id) => available.find((t) => t.id === id)?.moderated)
   )
-    return respond.missingAccess();
-  return undefined;
+    return { refused: respond.missingAccess() };
+  return { tags };
 }
+
+/** What's wrong with a new thread's fields. The test guild said so before a missing permission (2026-12-29). */
+const newThreadError = (body: Record<string, unknown>) =>
+  (body.name == null
+    ? formError([{ path: ["name"], ...REQUIRED }])
+    : threadNameError(body.name)) ??
+  threadDurationError(body.auto_archive_duration) ??
+  formError(slowmodeProblems(body));
+
+const slowmodeProblems = (body: Record<string, unknown>) =>
+  outOfRange(
+    ["rate_limit_per_user"],
+    body.rate_limit_per_user,
+    0,
+    21_600,
+    "int32",
+  );
 
 export function registerThreadRoutes(
   mock: DiscordMock,
@@ -157,8 +184,8 @@ export function registerThreadRoutes(
 
   // docs: "The id of the created thread will be the same as the id of the source message".
   // A GUILD_TEXT parent makes a PUBLIC_THREAD, a GUILD_ANNOUNCEMENT one an ANNOUNCEMENT_THREAD.
-  // Fires THREAD_CREATE and MESSAGE_UPDATE. The permission isn't named on the route; CREATE_PUBLIC_THREADS
-  // "Allows for creating public and announcement threads" (topics/permissions), so it's inferred.
+  // Fires THREAD_CREATE and MESSAGE_UPDATE. Without CREATE_PUBLIC_THREADS the test guild
+  // answered 50001, here and on the Route below; a message that isn't there was a 400 (2026-12-29).
   // discord.js checks the HAS_THREAD flag before asking again (Message.startThread), so the flag is set.
   rest.route(
     "POST",
@@ -169,24 +196,22 @@ export function registerThreadRoutes(
       const message = state.messages
         .get(parent.id)
         ?.find((m) => m.id === req.params.messageId);
-      if (!message) return respond.error(404, 10008, "Unknown Message");
+      if (!message) return respond.error(400, 10008, "Unknown Message");
       const type =
         parent.type === ChannelType.GuildText
           ? ChannelType.PublicThread
           : parent.type === ChannelType.GuildAnnouncement
             ? ChannelType.AnnouncementThread
             : undefined;
-      if (type === undefined) return wrongChannelType();
+      if (type === undefined) return respond.wrongChannelType();
       const body = req.body as
         | RESTPostAPIChannelMessagesThreadsJSONBody
         | undefined;
-      const denied = refuse(parent, Permission.CreatePublicThreads);
-      if (denied) return denied;
-      const name = body?.name ?? "";
-      const badField =
-        threadNameError(name) ??
-        threadDurationError(body?.auto_archive_duration);
+      const badField = newThreadError({ ...body });
+      if (refuse(parent, 0n)) return respond.missingAccess();
       if (badField) return badField;
+      if (refuse(parent, Permission.CreatePublicThreads))
+        return respond.missingAccess();
       if (state.channels.has(message.id))
         return respond.error(
           400,
@@ -197,7 +222,7 @@ export function registerThreadRoutes(
         type,
         parent,
         message,
-        name,
+        name: body!.name,
         ownerId: bot,
         autoArchiveDuration: body?.auto_archive_duration,
         rateLimitPerUser: body?.rate_limit_per_user ?? undefined,
@@ -225,23 +250,24 @@ export function registerThreadRoutes(
           : parent.type === ChannelType.GuildAnnouncement
             ? [ChannelType.AnnouncementThread]
             : [];
-      if (!allowed.includes(type)) return wrongChannelType();
-      const denied = refuse(
-        parent,
+      if (refuse(parent, 0n)) return respond.missingAccess();
+      if (Number(type) < 10)
+        return formError([
+          notOneOf(["type"], [10, 11, 12, 19]),
+          ...outOfRange(["type"], type, 10, Infinity, "int32"),
+        ]);
+      const badField = newThreadError({ ...body });
+      if (badField) return badField;
+      if (!allowed.includes(type)) return respond.wrongChannelType();
+      const needed =
         type === ChannelType.PrivateThread
           ? Permission.CreatePrivateThreads
-          : Permission.CreatePublicThreads,
-      );
-      if (denied) return denied;
-      const name = body?.name ?? "";
-      const badField =
-        threadNameError(name) ??
-        threadDurationError(body?.auto_archive_duration);
-      if (badField) return badField;
+          : Permission.CreatePublicThreads;
+      if (refuse(parent, needed)) return respond.missingAccess();
       const thread = openThread(mock, {
         type,
         parent,
-        name,
+        name: body!.name,
         ownerId: bot,
         autoArchiveDuration: body?.auto_archive_duration,
         rateLimitPerUser: body?.rate_limit_per_user ?? undefined,
@@ -274,6 +300,8 @@ export function registerThreadRoutes(
         "rate_limit_per_user",
         "invitable",
         "flags",
+        // Taken, and nothing changes (test guild, 2026-12-29).
+        "topic",
       ];
       const other = Object.keys(body).find((key) => !known.includes(key));
       if (other) return rest.gap(`PATCH thread ${other}`);
@@ -284,19 +312,18 @@ export function registerThreadRoutes(
       const name = blank ? undefined : body.name;
       const badField =
         formError(tooLong(["name"], name, 100)) ??
-        threadDurationError(body.auto_archive_duration);
+        threadDurationError(body.auto_archive_duration) ??
+        formError(slowmodeProblems(body));
       if (badField) return badField;
       const slowmode = body.rate_limit_per_user ?? 0;
-      if (!Number.isInteger(slowmode) || +slowmode < 0 || +slowmode > 21_600)
-        return respond.invalidFormBody();
       // "only available on private threads"; "PINNED can only be set for threads in forum and media
       // channels". The test guild refused both this way, before looking at permissions (2026-12-27).
       if ("invitable" in body && thread.type !== ChannelType.PrivateThread)
-        return wrongChannelType();
+        return respond.wrongChannelType();
       const flags = Number(body.flags ?? thread.flags ?? 0);
       if (flags & ~ChannelFlags.Pinned) return rest.gap("PATCH thread flags");
       if (flags && forum.type !== ChannelType.GuildForum)
-        return wrongChannelType();
+        return respond.wrongChannelType();
       const denied = refuse(thread, Permission.SendMessagesInThreads);
       if (denied) return denied;
       // Only what changes counts: the test guild let the bot send a thread's own settings back without
@@ -340,15 +367,16 @@ export function registerThreadRoutes(
           "Maximum number of pinned threads in a forum channel has been reached",
         );
       if ("applied_tags" in body) {
-        if (forum.type !== ChannelType.GuildForum) return wrongChannelType();
-        const badTags = tagsError(
+        if (forum.type !== ChannelType.GuildForum)
+          return respond.wrongChannelType();
+        const applied = appliedTags(
           forum,
           body.applied_tags,
           thread.applied_tags ?? [],
           (botPerms(thread) & Permission.ManageThreads) !== 0n,
         );
-        if (badTags) return badTags;
-        thread.applied_tags = body.applied_tags as string[];
+        if ("refused" in applied) return applied.refused;
+        thread.applied_tags = applied.tags;
       }
       const renamed = typeof name === "string" && name !== thread.name;
       if (renamed) {
@@ -379,24 +407,38 @@ export function registerThreadRoutes(
     }),
   );
 
+  /**
+   * The thread and the user the thread-members Routes name. The test guild answered 50024 for a channel
+   * that isn't a thread, and 10013 for a user nobody has (2026-12-29).
+   */
+  const membership = (req: RestRequest) => {
+    if (!state.channels.has(req.params.channelId!))
+      return { refused: respond.unknownChannel() };
+    const thread = threadOf(req);
+    if (!thread) return { refused: respond.wrongChannelType() };
+    const userId = req.params.userId === "@me" ? bot : req.params.userId;
+    if (userId && !state.users.has(userId))
+      return { refused: respond.unknownUser() };
+    return { thread, userId: userId! };
+  };
+
   // Add Thread Member: 204 "if the member is successfully added or was already a member"; needs "the
-  // ability to send messages in the thread" and an unarchived thread. @me joins.
+  // ability to send messages in the thread". @me joins. The docs want an unarchived thread for this and
+  // for leaving; the test guild took both in an archived one, and refused someone who isn't in the server
+  // with 50001 (2026-12-29).
   rest.route(
     "PUT",
     "/channels/:channelId/thread-members/:userId",
     authed((req) => {
-      const thread = threadOf(req);
-      if (!thread) return respond.unknownChannel();
-      const userId = req.params.userId === "@me" ? bot : req.params.userId!;
-      if (thread.thread_metadata!.archived) return archivedThread();
+      const { refused, thread, userId } = membership(req);
+      if (refused) return refused;
       const denied = refuse(
         thread,
         userId === bot ? 0n : Permission.SendMessagesInThreads,
       );
       if (denied) return denied;
       const guild = state.requireGuild(thread.guild_id!);
-      if (!guild.members.has(userId))
-        return respond.error(404, 10007, "Unknown Member");
+      if (!guild.members.has(userId)) return respond.missingAccess();
       if (state.addThreadMember(thread.id, userId)) {
         announceMembers(mock, thread, { added: userId });
         if (userId !== bot)
@@ -411,15 +453,15 @@ export function registerThreadRoutes(
   );
 
   // Remove Thread Member: needs "MANAGE_THREADS ... or the creator of the thread if it is a
-  // PRIVATE_THREAD"; leaving (@me) needs nothing. Both need an unarchived thread.
+  // PRIVATE_THREAD"; leaving (@me) needs nothing.
   rest.route(
     "DELETE",
     "/channels/:channelId/thread-members/:userId",
     authed((req) => {
-      const thread = threadOf(req);
-      if (!thread) return respond.unknownChannel();
-      const userId = req.params.userId === "@me" ? bot : req.params.userId!;
-      if (thread.thread_metadata!.archived) return archivedThread();
+      const { refused, thread, userId } = membership(req);
+      if (refused) return refused;
+      if (!state.requireGuild(thread.guild_id!).members.has(userId))
+        return respond.missingAccess();
       const allowed =
         userId === bot ||
         !!(botPerms(thread) & Permission.ManageThreads) ||
@@ -438,18 +480,33 @@ export function registerThreadRoutes(
     }),
   );
 
-  // Get Thread Member: "returns a 404 response otherwise". The code is inferred.
+  /** A thread member, with the server's member when `with_member` asks for it. */
+  const threadMember = (
+    req: RestRequest,
+    thread: APIThreadChannel,
+    member: { user_id?: string },
+  ) =>
+    req.query.get("with_member") === "true"
+      ? {
+          ...member,
+          member: state
+            .requireGuild(thread.guild_id!)
+            .members.get(member.user_id!),
+        }
+      : member;
+
+  // Get Thread Member: "returns a 404 response otherwise", 10007. It takes no `@me` (test guild, 2026-12-29).
   rest.route(
     "GET",
     "/channels/:channelId/thread-members/:userId",
     authed((req) => {
-      const thread = threadOf(req);
-      if (!thread) return respond.unknownChannel();
-      if (req.query.get("with_member") === "true")
-        return rest.gap("thread member with_member");
-      const member = state.threadMember(thread.id, req.params.userId!);
+      const malformed = formError(idProblems(["user_id"], req.params.userId));
+      if (malformed) return malformed;
+      const { refused, thread, userId } = membership(req);
+      if (refused) return refused;
+      const member = state.threadMember(thread.id, userId);
       return member
-        ? respond.json(member)
+        ? respond.json(threadMember(req, thread, member))
         : respond.error(404, 10007, "Unknown Member");
     }),
   );
@@ -458,11 +515,23 @@ export function registerThreadRoutes(
     "GET",
     "/channels/:channelId/thread-members",
     authed((req) => {
-      const thread = threadOf(req);
-      if (!thread) return respond.unknownChannel();
-      if (req.query.get("with_member") === "true")
-        return rest.gap("thread members with_member");
-      return respond.json(state.threadMembers(thread.id));
+      const { refused, thread } = membership(req);
+      if (refused) return refused;
+      const members = state.threadMembers(thread.id);
+      if (req.query.get("with_member") !== "true") return respond.json(members);
+      // List Thread Members: "When `with_member` is set to `true`, the results will be paginated", after a user
+      // id, 100 by default.
+      const invalid = formError(limitProblems(req.query, 100));
+      if (invalid) return invalid;
+      const after = BigInt(req.query.get("after") ?? 0);
+      return respond.json(
+        members
+          .map((member) => ({ member, id: BigInt(member.user_id!) }))
+          .filter(({ id }) => id > after)
+          .sort((a, b) => (a.id < b.id ? -1 : 1))
+          .slice(0, Number(req.query.get("limit") ?? 100))
+          .map(({ member }) => threadMember(req, thread, member)),
+      );
     }),
   );
 
@@ -473,36 +542,48 @@ export function registerThreadRoutes(
   // permission (CREATE_PUBLIC_THREADS is ignored)"; a PUBLIC_THREAD whose first message is
   // `message`, answered with the thread and that message nested. Fires THREAD_CREATE and the
   // message's MESSAGE_CREATE. The 201, and the 40067 where the forum requires a tag, are what the
-  // test guild answered on 2026-12-26; so is the 50001 without SEND_MESSAGES, on 2026-12-29.
+  // test guild answered on 2026-12-26; so is the 50001 without SEND_MESSAGES, on 2026-12-29. It left out
+  // the message's `message_reference` and a poll, and looked for the tag before the text (2026-12-29).
   function startForumPost(req: RestRequest, forum: APIChannel) {
     if (refuse(forum, Permission.SendMessages)) return respond.missingAccess();
     const body = (req.body ?? {}) as Record<string, unknown>;
     const badField =
-      threadNameError(body.name ?? "") ??
-      threadDurationError(body?.auto_archive_duration);
+      newThreadError(body) ??
+      (body.message == null
+        ? formError([{ path: ["message"], ...REQUIRED }])
+        : undefined);
     if (badField) return badField;
+    const {
+      message_reference: _reference,
+      poll,
+      ...message
+    } = body.message as Record<string, unknown>;
+    const applied = appliedTags(
+      forum,
+      body.applied_tags ?? [],
+      [],
+      (botPerms(forum) & Permission.ManageThreads) !== 0n,
+    );
+    const tags = "refused" in applied ? [] : applied.tags;
+    const untagged =
+      ((forum.flags ?? 0) & ChannelFlags.RequireTag) !== 0 && !tags.length
+        ? respond.error(
+            400,
+            40067,
+            "A tag is required to create a forum post in this channel",
+          )
+        : undefined;
     const { answer, post } = newMessage(mock, {
       route: "forum",
       channel: forum,
       senderId: bot,
-      body: body.message,
+      body: message,
       files: req.files,
+      denied: "refused" in applied ? applied.refused : untagged,
     });
     if (answer) return answer;
-    const tags = (body.applied_tags ?? []) as string[];
-    const badTags = tagsError(
-      forum,
-      tags,
-      [],
-      (botPerms(forum) & Permission.ManageThreads) !== 0n,
-    );
-    if (badTags) return badTags;
-    if (((forum.flags ?? 0) & ChannelFlags.RequireTag) !== 0 && !tags.length)
-      return respond.error(
-        400,
-        40067,
-        "A tag is required to create a forum post in this channel",
-      );
+    // On its own it's an empty message. With a text, what Discord does isn't checked.
+    if (poll) return rest.gap("a poll in a forum post");
     const thread = openPost(mock, {
       forum,
       name: body.name as string,
