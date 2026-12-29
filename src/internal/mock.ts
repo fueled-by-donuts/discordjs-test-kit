@@ -309,6 +309,7 @@ export class InteractionRun extends EventEmitter<{ change: [] }> {
   /**
    * Resolves when `predicate` holds. Once the bot has sent no request and received no dispatch for
    * `quietMs`, rejects ("fail") or resolves all the same ("settle"), rather than after a fixed time.
+   * To fail, the quiet spell starts once a 429's Retry-After is over: @discordjs/rest sleeps until then.
    * A bot that never goes quiet (a polling loop) fails after `MAX_BUSY_WAIT_MS`, naming its latest
    * requests, instead of holding the test until the runner's own timeout.
    */
@@ -336,6 +337,8 @@ export class InteractionRun extends EventEmitter<{ change: [] }> {
       const arm = () => {
         runnable.clearTimeout(timer);
         if (this.mock.openRequests > 0) return;
+        const limitedMs =
+          whenQuiet === "fail" ? this.mock.rest.rateLimitLeftMs : 0;
         timer = runnable.setTimeout(() => {
           cleanup();
           if (whenQuiet === "settle") return resolve(this);
@@ -344,7 +347,7 @@ export class InteractionRun extends EventEmitter<{ change: [] }> {
               `discordjs-test-kit: the bot deferred, then went quiet for ${quietMs / 1000}s without editing in its reply, so the user sees "thinking…" until the token expires`,
             ),
           );
-        }, quietMs);
+        }, limitedMs + quietMs);
       };
       const check = () => {
         arm();

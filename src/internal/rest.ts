@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { wall } from "./runnable-clock.js";
 
 export interface RestRequest {
   method: string;
@@ -130,8 +131,15 @@ export class RestRouter {
   readonly log: LoggedRequest[] = [];
   /** Gaps: requests the Mock can't answer truthfully. A non-empty list fails `assertNoUnhandledRequests()`. */
   readonly unhandled: string[] = [];
+  /** When the longest wait a 429 asked of the bot ends, on the wall clock. */
+  private rateLimitedUntil = 0;
 
   constructor(private readonly onRequest?: (request: LoggedRequest) => void) {}
+
+  /** How long the bot still has to wait before discord.js retries a request answered 429. */
+  get rateLimitLeftMs(): number {
+    return Math.max(0, this.rateLimitedUntil - wall.now());
+  }
 
   /** Record a Gap and answer 404 with code 0, which no real Discord error uses. */
   gap(what: string): RestResponse {
@@ -218,6 +226,12 @@ export class RestRouter {
     result ??= this.gap(`${method} ${path}`);
     entry.status = result.status;
     if (result.status >= 400 || result.dropConnection) entry.answer = result;
+
+    if (result.status === 429)
+      this.rateLimitedUntil = Math.max(
+        this.rateLimitedUntil,
+        wall.now() + Number(result.headers?.["retry-after"] ?? 0) * 1000,
+      );
 
     if (result.dropConnection === "rst")
       return void req.socket.resetAndDestroy();
