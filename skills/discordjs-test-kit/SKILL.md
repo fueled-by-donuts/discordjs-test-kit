@@ -162,6 +162,8 @@ On real bots, every test stayed green through breaks like these:
 | Read other bots' posts, or delete messages that aren't its own | A member with `{ bot: true }` posts; assert that nothing answers it, and that its message is still there                                       |
 | Remove a command or an event listener                          | One test per command and per event the bot listens to                                                                                          |
 
+Also worth trying: take out an intent the bot needs, send an edit that drops the buttons, use `followUp` where the bot should edit its message, or page the wrong way.
+
 To make Discord slow, answer the bot's own request with a rate limit that ends. discord.js waits and tries again, so a bot that defers first passes:
 
 ```ts

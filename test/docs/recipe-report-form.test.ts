@@ -46,6 +46,8 @@ function createBot(clientOptions = {}) {
       return;
     }
     if (interaction.isModalSubmit() && interaction.inCachedGuild()) {
+      // Discord gives a bot 3 seconds to answer, so defer before asking it for anything.
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const messageId = interaction.customId.slice("report:".length);
       const modLog = interaction.guild.channels.cache.find(
         (channel) => channel.name === "mod-log",
@@ -62,10 +64,7 @@ function createBot(clientOptions = {}) {
               ),
           ],
         });
-      await interaction.reply({
-        content: "Thanks, the moderators will look at it.",
-        flags: MessageFlags.Ephemeral,
-      });
+      await interaction.editReply("Thanks, the moderators will look at it.");
     }
   });
   return client;
