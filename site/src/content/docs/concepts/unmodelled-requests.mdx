@@ -5,7 +5,7 @@ sidebar:
   order: 4
 ---
 
-The kit supports most of what a bot can do on Discord. When your bot asks for something it doesn't support, the test fails and names it:
+The kit covers most of what a bot can do on Discord. If yours uses something it doesn't have yet, the test fails and names it:
 
 ```
 discordjs-test-kit: unhandled requests:
@@ -13,17 +13,14 @@ discordjs-test-kit: unhandled requests:
   a message's shared_client_theme
 ```
 
-The first line is a request the kit doesn't support. The second is one field of a message.
-
-The kit could make up an answer and let the test pass. Then a passing test wouldn't tell you whether the bot works on Discord.
+The first line is a request, and the second is one field of a message. The kit never makes up an answer, because a test that passed on one wouldn't tell you whether your bot works on Discord.
 
 ## When you hit one
 
-1. Look it up in [What's missing](/reference/missing/).
-2. [Open an issue](https://github.com/fueled-by-donuts/discordjs-test-kit/issues) with the line the test printed.
+[Open an issue](https://github.com/fueled-by-donuts/discordjs-test-kit/issues) with the line the test printed. [What's missing](/reference/missing/) lists what we already know about.
 
-Don't mock discord.js to get past it. The test would pass without running that part of your bot.
+Until then, leave that test failing or skip it. If you mock discord.js to get past it, the test passes without running that part of your bot.
 
 ## Other errors
 
-Most errors list what does exist, such as the buttons on a message, so you can often fix the test from the error alone. The [testing guide](/testing-guide/#reading-errors) explains each one.
+Most errors list what does exist, such as the buttons on a message, so the fix is often in the error itself. The [testing guide](/testing-guide/#reading-errors) goes through each one.

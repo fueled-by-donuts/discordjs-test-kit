@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-Members are the people in your test. They do what a person does in the Discord app, and can't do what the app wouldn't let them.
+Members are the people in your test. They do what you'd do in the Discord app, and the app's limits apply to them too.
 
 ```ts
 const opponentMenu = await alice.runCommand(challengesChannel, "challenge");
@@ -15,12 +15,12 @@ alice.post(generalChannel, { content: "!ping" });
 alice.dm({ content: "help" });
 ```
 
-- **You get the reply the member sees.** `runCommand`, `click` and `select` wait for the bot, then return its answer. After 3 seconds without one, they fail with the words Discord shows: "The application did not respond".
-- **Messages stay up to date.** When the bot edits a message, the variable you already have shows the edit. When it answers with a new message, use the one `click` or `select` returns.
-- **You pick buttons and options by their label.** If no label matches, or several do, the test fails and lists what's there. For buttons that look the same, use the position: `alice.click(board, { row: 2, column: 3 })`.
+- **You get the reply the member sees.** `runCommand`, `click` and `select` wait for the bot and return its answer. If it takes more than 3 seconds, they fail with the words you'd see on Discord: "The application did not respond".
+- **Messages stay up to date.** When the bot edits a message, the variable you already have shows the new version. When it answers with a new message, `click` or `select` returns that one.
+- **You pick buttons and options by their label.** If the label is wrong, the error lists the ones that are there. When several buttons look the same, [say where yours is](/guides/buttons-and-forms/#buttons-that-look-the-same): `alice.click(board, { row: 2, column: 3 })`.
 - **Private replies stay private.** Another member can't click a button on one.
-- **Commands check permissions.** If a command is for moderators, only a member with the right permission can run it.
+- **Commands check permissions.** A command for moderators only runs for a member with the right permission.
 - **Pings work as on Discord.** @everyone in a member's message pings only if they have Mention Everyone.
 - **Another bot is a member too.** `discord.member(server, "Status", { bot: true })` makes one. Its messages have `author.bot` set, and it can post embeds.
 
-For everything a member can do, see the [testing guide](/testing-guide/#one-way-per-action).
+Members can do a lot more: the full list is in the [testing guide](/testing-guide/#one-way-per-action).

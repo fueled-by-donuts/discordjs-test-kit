@@ -7,11 +7,11 @@ sidebar:
 
 import Sample from "../../../components/Sample.astro";
 
-Long lists are paged: buttons that edit the message in place.
+A long list gets Previous and Next buttons, and the bot edits the same message to turn the page.
 
 <Sample name="recipe-pages" />
 
-## What to notice
+## How it works
 
-- When the bot updates a message, the object the test holds shows the change, so one variable follows the whole conversation.
-- A disabled button can't be pressed, in the Discord app or here: `click` rejects.
+- When the bot edits the message, the variable you already have shows the new page, so you only need one.
+- Nobody can press a disabled button, so `click` throws.

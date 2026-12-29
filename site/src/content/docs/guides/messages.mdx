@@ -7,15 +7,15 @@ sidebar:
 
 import Sample from "../../../components/Sample.astro";
 
-This page tests a bot that answers messages: `!help`, `!say` and `!export`. It also logs deleted messages in #log.
+Say your bot answers `!help`, `!say` and `!export`, and logs deleted messages in #log.
 
 <Sample name="guide-messages" setup />
 
-A bot like this needs the Message Content intent. Without it, `message.content` is empty, as on Discord, and the bot never sees `!help`.
+A bot like this needs the Message Content intent. Forget it and `message.content` is empty, just like on Discord, so the bot never sees `!help`.
 
 ## Answer a message
 
-Alice posts, then the test waits for the bot's answer. `waitForMessage` looks for your words in the bot's messages, embeds included.
+Alice posts, then you wait for the bot's answer. `waitForMessage` looks for your words in the bot's messages, embeds included.
 
 <Sample name="guide-messages" test="answers !help with the list of commands" />
 
@@ -23,20 +23,20 @@ For a direct message, use `alice.dm({ content })`, then `discord.waitForDM(alice
 
 ## Say nothing
 
-To check that the bot stays silent, wait with `waitForIdle` until it has gone quiet, then count the messages.
+To check that the bot stayed silent, let it finish with `waitForIdle`, then count the messages.
 
 <Sample name="guide-messages" test="doesn't answer another bot" />
 
 ## Pings
 
-To see whom a message pinged, read its `mention_everyone`, `mention_roles` and `mentions`.
+To see who a message pinged, read its `mention_everyone`, `mention_roles` and `mentions`.
 
 <Sample
   name="guide-messages"
   test="doesn't ping everyone when a member makes it say @everyone"
 />
 
-The bot needs Mention Everyone here, which `startBot` gives it. Without that permission it couldn't ping everyone anyway, and the test would always pass.
+`startBot` gives the bot Mention Everyone for this one. Without it, the bot couldn't ping everyone anyway, and the test would always pass.
 
 ## Files
 

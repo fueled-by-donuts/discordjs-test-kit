@@ -7,12 +7,12 @@ sidebar:
 
 import Sample from "../../../components/Sample.astro";
 
-Two things can stop a command: the member isn't allowed to run it, or the bot isn't allowed to do what it asks. This page tests both, on a bot with `/announce` and `/promote`.
+A command can fail for two reasons: the member isn't allowed to run it, or the bot isn't allowed to do what it asks. Here's how to test both, on a bot with `/announce` and `/promote`.
 
 <Sample name="guide-permissions" setup />
 
-- The admin has Manage Server, which both commands ask for. For someone who can do everything, use `discord.owner(server)`.
-- The bot has Manage Roles, as if its invite link asked for it. Without `permissions`, it can only do what everyone can.
+- The admin has Manage Server, which both commands ask for. If you need someone who can do everything, use `discord.owner(server)`.
+- The bot has Manage Roles, as if its invite link had asked for it. Leave `permissions` out, and it can only do what everyone can.
 
 ## Who may run a command
 
@@ -20,14 +20,14 @@ An admin can run it:
 
 <Sample name="guide-permissions" test="announces for an admin" />
 
-Alice doesn't have Manage Server, so Discord wouldn't show her the command. In a test, `runCommand` throws:
+Alice doesn't have Manage Server, so Discord wouldn't even show her the command. In a test, `runCommand` throws:
 
 <Sample
   name="guide-permissions"
   test="doesn't let a member without Manage Server announce"
 />
 
-Admins can change who may use a command in their server's settings. To do that in a test, call `setCommandPermissions` after `start`:
+Admins can open a command up to other people in their server's settings. In a test, that's `setCommandPermissions`, after `start`:
 
 <Sample
   name="guide-permissions"
@@ -36,14 +36,14 @@ Admins can change who may use a command in their server's settings. To do that i
 
 ## When the bot lacks a permission
 
-`discord.deny(channel, "bot", …)` takes a permission from the bot in one channel. Discord then refuses the message with `50013 Missing Permissions`. The test checks what the admin reads:
+`discord.deny(channel, "bot", …)` takes a permission from the bot in one channel. Discord then refuses its message with `50013 Missing Permissions`, and what matters is what the admin reads:
 
 <Sample
   name="guide-permissions"
   test="says so when it can't write in the channel"
 />
 
-To take it away everywhere, leave it out of `start`, as in [A moderation command](/recipes/moderation-command/). To try your tests without each permission, one at a time, use [Check permissions](/check-permissions/).
+To take it away everywhere, leave it out of `start`, as in [A moderation command](/recipes/moderation-command/). To try all of your tests without each permission in turn, run [Check permissions](/check-permissions/).
 
 ## Roles above the bot's
 

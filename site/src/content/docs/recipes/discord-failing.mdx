@@ -11,11 +11,11 @@ import Sample from "../../../components/Sample.astro";
 
 <Sample name="failures" />
 
-Each test asserts what the member reads, not that the bot caught an error.
+Each test checks what the member reads, because that's what an outage looks like to them.
 
 ## What discord.js does with each failure
 
-These are verified by the kit's own tests against a stock `Client`.
+The kit's own tests check each of these with the real discord.js.
 
 | `respond.`                     | Discord does                      | discord.js does                       | The bot sees                               |
 | ------------------------------ | --------------------------------- | ------------------------------------- | ------------------------------------------ |

@@ -3,7 +3,7 @@ title: Check permissions
 description: Run your tests without each permission your bot has, and find where it crashes or goes silent.
 ---
 
-Any server admin can take a permission away from your bot. This command shows you what your bot does when that happens:
+Any server admin can take a permission away from your bot. See what yours does when that happens:
 
 ```sh
 npx discordjs-test-kit check-permissions
@@ -31,7 +31,7 @@ Fine without: Ban Members, View Channel, Send Messages.
 Found 2 problems. A bot that tells the member what it lacks has none.
 ```
 
-Your assertions don't count in those runs, since many fail only because the permission is gone. A bot that answers "I need Ban Members" is fine. Problems the bot has with all its permissions aren't in the report.
+A bot that answers "I need Ban Members" is fine. Your assertions don't count in those runs, since many would fail only because the permission is gone. The report also leaves out problems the bot already has with all its permissions.
 
 ## Arguments
 
@@ -46,9 +46,9 @@ It runs your tests once per permission, so 10 seconds of tests and 12 permission
 
 You can run it in CI. It exits with 1 when it finds a problem, and with 2 when it couldn't check, because the tests didn't run or their process died.
 
-## What it doesn't tell you
+## Reading the report
 
-- **Commands without a test** aren't checked.
-- **Unanswered messages** aren't reported. If the bot can't answer `!ping` without Send Messages, the report doesn't say so.
-- **Refused requests your bot logs** aren't reported, as long as the member got an answer.
-- **`guild.members.me.permissions` still lists a permission everyone has.** The command denies those channel by channel, so a bot that checks them needs `channel.permissionsFor(guild.members.me)`.
+- **It covers what your tests cover.** A command without a test isn't checked.
+- **It looks at commands, buttons, menus and forms.** For a message such as `!ping` that goes unanswered, write a test of your own.
+- **An answered member counts as fine**, even if Discord refused one of the bot's requests along the way.
+- **Bots that look up their own permissions** should use `channel.permissionsFor(guild.members.me)`. For a permission everyone has, the command denies it channel by channel, so `guild.members.me.permissions` still lists it.

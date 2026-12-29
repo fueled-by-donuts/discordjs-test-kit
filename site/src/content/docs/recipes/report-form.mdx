@@ -7,12 +7,12 @@ sidebar:
 
 import Sample from "../../../components/Sample.astro";
 
-A report flow chains three things: a message command from the Apps menu, a form (a modal), and a post in a staff channel.
+Reporting a message takes three steps: a command from its Apps menu, a form (a modal), and a post in the staff channel.
 
 <Sample name="recipe-report-form" />
 
-## What to notice
+## How it works
 
 - `runMessageCommand(channel, name, message)` is a right-click on the message, then Apps, then the command.
-- When the bot answers with a form, pass what the member types as the last argument, by field label. The call then resolves with the bot's answer to the submitted form.
-- `waitForMessage` matches embed text too: the title, description, fields and footer.
+- When the bot answers with a form, pass what the member types as the last argument, by field label. You get back the bot's answer to the form.
+- `waitForMessage` looks in embeds too: the title, description, fields and footer.

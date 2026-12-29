@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-A test starts by building a Discord server: its channels, members and roles. Build only what the test needs.
+Every test starts by building a Discord server, with the channels, members and roles it needs.
 
 ```ts
 const discord = await createDiscord();
@@ -26,25 +26,25 @@ const admin = discord.owner(server);
 
 ## Pass objects, not ids
 
-Each of these calls returns an object: a channel, a member, a role. Pass that object to other calls instead of its id. TypeScript then catches mistakes, such as a member of one server posting in another server's channel.
+Each of these calls gives you an object: a channel, a member, a role. Pass that object around instead of its id, and TypeScript catches mistakes for you, like a member of one server posting in another server's channel.
 
 ## What the bot can do
 
-The bot starts with the permissions everyone in the server has. It can view channels, send messages, read their history, use commands, and connect and speak in voice.
+Your bot starts with the permissions everyone in the server has: it can view channels, send messages, read their history, use commands, and connect and speak in voice.
 
-Give it more in `start`, as its invite link would: `discord.start(client, { commands, permissions: Permission.ManageRoles })`. These need a permission of their own:
+Its invite link usually asks for more. Give it the same ones in `start`: `discord.start(client, { commands, permissions: Permission.ManageRoles })`. These need a permission of their own:
 
 - **Write in a thread:** `SendMessagesInThreads`.
 - **Start a thread:** `CreatePublicThreads` or `CreatePrivateThreads`.
 - **Send a file:** `AttachFiles`.
-- **Send an embed:** `EmbedLinks`. Without it, the text is sent without the embed, and an embed alone is refused.
-- **Ping @everyone, or a role members can't ping:** `MentionEveryone`. Without it, the message is sent and doesn't ping them.
+- **Send an embed:** `EmbedLinks`. Without it, the text goes out without the embed, and an embed on its own is refused.
+- **Ping @everyone, or a role members can't ping:** `MentionEveryone`. Without it, the message goes out but nobody gets pinged.
 
 ## What members can do
 
-Members can do what everyone can on a new server, which includes reacting, attaching files, starting threads and creating invites. For more, give them `permissions`, or `roles` that have some.
+Members can do what anyone can on a new server, such as react, attach files, start threads and create invites. To let one do more, give them `permissions`, or `roles` that have some.
 
-`discord.owner(server)` is the server's owner, who can do anything.
+`discord.owner(server)` gives you the server's owner, who can do anything.
 
 ## Channels the bot can't use
 
@@ -56,11 +56,11 @@ A bot can also lock itself out, as on Discord:
 - If it can't connect to a voice channel, it can't rename, unlock or delete it either, or write in its chat.
 - If it locks a thread it started, it needs Manage Threads to unlock it.
 
-Members have limits too. If Alice is timed out or can't see the channel, `alice.post(channel, …)` throws an error that says why.
+The same goes for members. If Alice is timed out or can't see the channel, `alice.post(channel, …)` throws and tells you why.
 
 ## Roles
 
-`discord.role(server, "Moderators")` makes a role with no permissions. A member with Manage Roles can then change it, give it and take it away:
+`discord.role(server, "Moderators")` makes a role with no permissions. Anyone with Manage Roles can then change it, hand it out and take it back:
 
 ```ts
 const moderators = discord.role(server, "Moderators");
@@ -69,15 +69,15 @@ const mod = discord.member(server, "Mod", { roles: [moderators] });
 admin.removeRole(mod, moderators);
 ```
 
-A bot can only give out roles below its own. Roles you make before `start` are below it, so make them there. To test a role the bot can't give, move it up: `admin.moveRole(moderators, { above: "bot" })`.
+A bot can only give out roles below its own. Roles you make before `start` end up below it, so that's the place to make them. To test a role the bot can't give, move it up: `admin.moveRole(moderators, { above: "bot" })`.
 
 When the bot creates a role itself, get it with `await discord.waitForRole(server, "Red")`.
 
 ## Members who join later
 
-Make a member after `start` to test someone joining: the bot gets `guildMemberAdd`. Members you make before `start` were already there, so the bot gets no event for them.
+To test someone joining, make them after `start`: the bot gets `guildMemberAdd`. Members you make before `start` were already in the server, so the bot hears nothing about them.
 
-A member's Discord account is brand new unless you say otherwise. If your bot turns new accounts away, set its age: `discord.member(server, "Erin", { accountAgeDays: 400 })`.
+A member's Discord account is brand new by default. If your bot turns new accounts away, make theirs older: `discord.member(server, "Erin", { accountAgeDays: 400 })`.
 
 Some servers make new members accept the rules first. Until they do, `pending` is true and they can't do anything:
 

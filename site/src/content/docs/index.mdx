@@ -9,17 +9,17 @@ head:
 
 import Sample from "../../components/Sample.astro";
 
-Test your discord.js bot the way people use it: run its commands, press its buttons, read its replies. Your bot logs in to a fake Discord on your machine, so you need no token and no test server.
+Test your discord.js bot the way people use it. Your tests run its commands, press its buttons and read its replies on a fake Discord that runs on your machine, so you don't need a bot token or a test server.
 
 <Sample name="readme" title="challenge.test.ts" />
 
-Alice runs `/challenge`, and the test reads what she and Bob see. The bot runs its real code, and so does discord.js.
+Alice runs `/challenge`, and we check the reply she gets and the DM Bob gets. Nothing is mocked: it's your bot's real code, running on the real discord.js.
 
-[Write your first test](/quickstart/), or [hand it to your coding agent](/agents/).
+[Write your first test](/quickstart/), or [let your coding agent do it](/agents/).
 
-## What it catches
+## Bugs it catches
 
-Put one of these bugs in the bot, and the test above tells you what's wrong:
+Break the bot, and the test above tells you what went wrong:
 
 | Bug                                              | What the test says                                                                             |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
@@ -27,32 +27,30 @@ Put one of these bugs in the bot, and the test above tells you what's wrong:
 | The option is registered as `player`             | `/challenge has no option "opponent". It has: player`                                          |
 | The bot looks for `"Challenge"`, with a capital  | `the bot didn't answer within 3s, so Discord shows the user "The application did not respond"` |
 
-A [unit test with a mocked interaction](https://github.com/fueled-by-donuts/discordjs-test-kit/blob/main/examples/challenge/challenge.fakes.test.ts) misses all three. It calls your function directly, so it never finds out whether Discord would.
+A [unit test with a mocked interaction](https://github.com/fueled-by-donuts/discordjs-test-kit/blob/main/examples/challenge/challenge.fakes.test.ts) passes with all three bugs in place, because it calls your function directly and never goes through Discord.
 
-The kit also answers what Discord answers when the bot gets something wrong:
+The fake Discord follows Discord's rules too, so a test also shows you when your bot:
 
-| Your bot                                                 | What happens in the test                                                            |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| lacks a permission for what it does                      | `50013 Missing Permissions`                                                         |
-| answers a command twice                                  | discord.js throws `The reply to this interaction has already been sent or deferred` |
-| answers after 3 seconds                                  | The member sees "The application did not respond", and the test fails               |
-| sends a message over 2,000 characters                    | `50035 Invalid Form Body`, with the field and its limit                             |
-| reads messages without the Message Content intent        | `message.content` is empty, so it never sees `!ping`                                |
-| crashes, even if it caught the `TypeError` and logged it | [The test fails](/concepts/failed-tests/) and shows the line that threw             |
+- **is missing a permission:** its request is refused with `50013 Missing Permissions`.
+- **replies too late:** after 3 seconds, the member sees "The application did not respond".
+- **replies twice:** discord.js throws `The reply to this interaction has already been sent or deferred`.
+- **writes too much:** a message over 2,000 characters is refused, and the error names the field and its limit.
+- **forgot the Message Content intent:** `message.content` is empty, so nobody gets an answer to `!ping`.
+- **crashes:** [the test fails](/concepts/failed-tests/) and shows you the line, even if the bot caught the `TypeError` and logged it.
 
-If your bot uses a part of Discord the kit doesn't support, [the test fails and tells you which](/concepts/unmodelled-requests/).
+## More you can do
 
-## What else it does
-
-- **[Skips time](/concepts/waiting/#skipping-time).** `discord.skipTime(60_000)` fires the bot's timers at once, so you can test a cooldown or a daily job without waiting.
-- **[Shows what happened](/concepts/failed-tests/#what-happened).** A failed test prints what members did, what the bot sent and how Discord answered, in order.
-- **[Checks permissions](/check-permissions/).** One command runs your tests without each of the bot's permissions, and reports where it crashes or leaves a member without an answer.
+- **[Skip time](/concepts/waiting/#skipping-time).** Test a cooldown, a reminder or a daily job without waiting for it: `discord.skipTime(60_000)`.
+- **[See what happened](/concepts/failed-tests/#what-happened).** A failed test prints what members did, what your bot sent and what Discord answered, in order.
+- **[Take permissions away](/check-permissions/).** One command reruns your tests without each permission your bot has, and shows you where it crashes or leaves someone without an answer.
 
 ## Checked against real Discord
 
-Every night, two bots send [more than 400 requests](https://github.com/fueled-by-donuts/discordjs-test-kit/actions/workflows/contract.yml) to a real Discord server and to the kit. If the two answer with a different status or error code, the run fails. The requests cover messages, channels, threads, roles, permissions, webhooks and command registration.
+Every night, we send [more than 400 requests](https://github.com/fueled-by-donuts/discordjs-test-kit/actions/workflows/contract.yml) to a real Discord server and to the kit, and compare the answers. If a status or an error code differs, the run fails. The requests cover messages, channels, threads, roles, permissions, webhooks and command registration.
 
-Only a person can run a command or press a button, so for those the kit follows Discord's documentation. [Discord rules the kit enforces](/reference/discord-rules/) marks a rule "inferred" when it hasn't been checked.
+Running a command or pressing a button takes a person, so those follow Discord's documentation. [Discord rules the kit enforces](/reference/discord-rules/) tells you which rules were checked and which are inferred.
+
+The kit covers most of what a bot can do. If yours uses something it doesn't have yet, [the test names it](/concepts/unmodelled-requests/).
 
 ## Install
 

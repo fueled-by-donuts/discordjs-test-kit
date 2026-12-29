@@ -3,7 +3,7 @@ title: Get started with your agent
 description: Hand your coding agent one prompt, and it installs the kit, reads the skill that ships with it, and writes the bot's tests.
 ---
 
-The package ships a skill: a guide written for coding agents, covering how to set up the bot, one way to do each action, what to test and how to read the kit's errors. It's the same text as the [testing guide](/testing-guide/).
+The package comes with a skill, a guide for coding agents: how to set up the bot, how to do each action, what to test and how to read the errors. You can read it too, as the [testing guide](/testing-guide/).
 
 ## 1. Paste this prompt
 
@@ -19,11 +19,11 @@ Add tests for this discord.js bot with discordjs-test-kit.
 6. Check that each test can fail, as the skill's "Can this test fail?" section shows: break the bot, see the test go red, undo the break. Tell me which breaks no test noticed.
 ```
 
-The prompt points at the skill inside `node_modules`, so the agent reads the version you installed.
+The skill is inside `node_modules`, so your agent reads the one for the version you installed.
 
 ## 2. Keep the skill loaded
 
-Agents don't look in `node_modules` for skills on their own. To have the skill picked up in later sessions without the prompt:
+To have your agent pick the skill up in later sessions, without the prompt:
 
 ```sh
 npm i -D skills-npm && npx skills-npm setup
@@ -41,5 +41,5 @@ Before the kit is installed, an agent can read these docs as plain text:
 
 ## What to expect
 
-- The agent changes one thing in the bot: its `Client` takes client options. Everything else runs as it ships.
+- The agent changes one thing in your bot: its `Client` takes client options.
 - A test fails with `unhandled requests` when the bot calls a Discord route, or sends a field, the kit doesn't support yet. The prompt tells the agent to report it rather than stub it. [Open an issue](https://github.com/fueled-by-donuts/discordjs-test-kit/issues) with the line the test printed.

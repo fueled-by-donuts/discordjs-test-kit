@@ -7,20 +7,20 @@ sidebar:
 
 import Sample from "../../../components/Sample.astro";
 
-This page tests a bot that posts a sign-up panel for a raid, with three buttons and two menus. `startBot` runs `/raid` as the host and returns the panel as `raid`:
+Say your bot posts a sign-up panel for a raid, with three buttons and two menus. `startBot` runs `/raid` as the host and gives you the panel as `raid`:
 
 <Sample name="guide-buttons-and-forms" setup />
 
 ## Press a button
 
-`click` takes the button's label, or its emoji if it has no label. Here the bot edits the panel, and `raid` shows the edit.
+Press a button by its label, or by its emoji if it has no label. Here the bot edits the panel, and `raid` shows the new version.
 
 <Sample
   name="guide-buttons-and-forms"
   test="adds a member who presses Join to the list"
 />
 
-If the bot answers with a new message, `click` returns it. Here Alice gets a private reply, and the panel doesn't change:
+If the bot answers with a new message, `click` returns that one. Here Alice gets a private reply, and the panel stays as it was:
 
 <Sample
   name="guide-buttons-and-forms"
@@ -29,37 +29,37 @@ If the bot answers with a new message, `click` returns it. Here Alice gets a pri
 
 ### Buttons that look the same
 
-On a game's board, no label tells the buttons apart. Say where the button is instead, counting rows and columns from 1:
+On a game's board, every button can look the same. Say where yours is instead, counting rows and columns from 1:
 
 <Sample name="guide-same-buttons" />
 
-A select menu takes a row too, and so does a button beside a section's text. If there's no button at that place, the error lists the rows.
+Select menus count as a row, and so does a button beside a section's text. If you miss, the error lists what's in each row.
 
 ## Pick from a menu
 
-`select` takes the option's label, or a list of labels if the menu allows several.
+Pick an option by its label, or pass a list of labels if the menu allows several.
 
 <Sample
   name="guide-buttons-and-forms"
   test="confirms the role a member picks"
 />
 
-In a menu of members, roles or channels, pass those instead:
+If the menu offers members, roles or channels, pass those:
 
 <Sample
   name="guide-buttons-and-forms"
   test="invites the members someone picks"
 />
 
-If a message has several menus, the kit uses the one that offers what you pick.
+When a message has several menus, your pick goes to the one that offers it.
 
 ## Fill in a form
 
-If a button opens a form (a modal), add what the member types, by field label. `click` then returns the bot's answer to the form.
+When a button opens a form (a modal), pass what the member types in each field. You get back the bot's answer to the form.
 
 <Sample
   name="guide-buttons-and-forms"
   test="posts the time a member types in the form"
 />
 
-Menus and commands can open a form too, and take it as their last argument. If the command has no options, pass `{}` before the form: `alice.runCommand(channel, "feedback", {}, { Topic: "Docs" })`.
+Menus and commands can open a form too, and it's always the last argument. If the command has no options, pass `{}` before the form: `alice.runCommand(channel, "feedback", {}, { Topic: "Docs" })`.

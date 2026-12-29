@@ -7,12 +7,12 @@ sidebar:
 
 import Sample from "../../../components/Sample.astro";
 
-Self-assign roles are a panel of buttons. Each press adds the role, or removes it if the member has it.
+Members pick their own roles from a panel of buttons. Pressing one adds the role, or takes it back if they already have it.
 
 <Sample name="recipe-button-roles" />
 
-## What to notice
+## How it works
 
-- `discord.role(server, name)` makes the role. Roles made before `start` sit below the bot's own, so it may assign them; one above it would fail with 50013, as on Discord.
-- `click` finds the button by its label and resolves with the bot's reply, here an ephemeral one that only Alice sees.
-- The role itself is checked by fetching Alice through the bot's client.
+- `discord.role(server, name)` makes the role. Roles you make before `start` sit below the bot's own, so it can give them out. One above it would fail with 50013, just like on Discord.
+- `click` finds the button by its label and gives you the bot's reply, here a private one that only Alice sees.
+- To check the role itself, the test fetches Alice through the bot's client.

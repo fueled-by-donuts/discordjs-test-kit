@@ -7,25 +7,25 @@ sidebar:
 
 import Sample from "../../../components/Sample.astro";
 
-This page tests a bot with saved answers: `/tag show` posts one and `/tag list` lists them. Every test starts it the same way:
+Say your bot keeps saved answers: `/tag show` posts one, and `/tag list` lists them. Every test starts it the same way:
 
 <Sample name="guide-slash-commands" setup />
 
-`commands` is what your deploy script sends to Discord. If a command or an option is missing from it, members can't use it in the test either.
+`commands` is what your deploy script sends to Discord. If you forget a command or an option there, members can't use it in the test either.
 
 ## Run a command
 
-Type the command as in the Discord app, with a space before a subcommand. Options go by name.
+Write the command as you'd type it in Discord, with a space before a subcommand, and give the options by name.
 
 <Sample name="guide-slash-commands" test="posts a saved answer" />
 
-`runCommand` returns the reply Alice reads. This bot defers first, and the test waits for the real answer.
+You get back the reply Alice reads. This bot defers first, so `runCommand` waits for the real answer.
 
 For a user, role or channel option, pass the member, role or channel from your test. For a file, pass `{ name, data, contentType }`.
 
 ## Private replies
 
-`runCommand` returns private replies too. To check that nobody else sees one, look at `discord.messages(channel)`: it holds only what everyone in the channel sees.
+Private replies come back from `runCommand` too. To check that nobody else saw one, look at `discord.messages(channel)`, which holds only what the whole channel sees.
 
 <Sample
   name="guide-slash-commands"
@@ -34,7 +34,7 @@ For a user, role or channel option, pass the member, role or channel from your t
 
 ## Suggestions as you type
 
-`typeInOption` types in an option with autocomplete and returns the bot's suggestions.
+If an option has autocomplete, `typeInOption` types in it and gives you the bot's suggestions.
 
 <Sample
   name="guide-slash-commands"
@@ -43,7 +43,7 @@ For a user, role or channel option, pass the member, role or channel from your t
 
 ## Commands in the Apps menu
 
-`runUserCommand` picks a command from a member's Apps menu. For a message's, use `runMessageCommand`, as in [Report a message](/recipes/report-form/).
+For a command in a member's Apps menu, use `runUserCommand`. For one in a message's, use `runMessageCommand`, as in [Report a message](/recipes/report-form/).
 
 <Sample
   name="guide-slash-commands"

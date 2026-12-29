@@ -7,12 +7,12 @@ sidebar:
 
 import Sample from "../../../components/Sample.astro";
 
-A ticket bot opens a private thread per request and adds the member to it.
+When someone asks for help, the bot opens a private thread and adds them to it.
 
 <Sample name="recipe-tickets" />
 
-## What to notice
+## How it works
 
-- `waitForThread(channel, name)` waits for the thread the bot creates and hands back a handle you can post in and wait on.
-- Adding a member to a thread needs Send Messages in Threads. A bot invited with only Create Private Threads gets 50013 here, as it would on Discord.
-- Posting in a private thread throws for a member who isn't in it, so the last assertion proves the bot added Alice.
+- `waitForThread(channel, name)` waits for the thread the bot creates, and gives you something to post in and wait on.
+- Adding a member to a thread needs Send Messages in Threads. With only Create Private Threads, the bot gets 50013 here, just like on Discord.
+- Only members of a private thread can post in it, so Alice's message proves the bot added her.
