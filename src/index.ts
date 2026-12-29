@@ -1,4 +1,4 @@
-import { once } from "node:events";
+import { on, once } from "node:events";
 import {
   ApplicationCommandPermissionType,
   AuditLogEvent,
@@ -48,6 +48,7 @@ import {
   setInterest,
 } from "./internal/scheduled-events.js";
 import { acceptRules, requireAcceptedRules } from "./internal/screening.js";
+import { shardOf } from "./internal/snowflake.js";
 
 export { respond } from "./internal/rest.js";
 export type { RestResponse } from "./internal/rest.js";
@@ -624,12 +625,46 @@ function refuseOldDiscordJs(client: Client) {
     );
 }
 
+interface PlacedGuild {
+  id: string;
+  name: string;
+  shard: number;
+}
+
+/** The bot says how many shards it runs only once it starts, so a server may not be where the test put it. */
+function requireOnShard(client: Client, { id, name, shard }: PlacedGuild) {
+  const count = client.options.shardCount ?? 1;
+  if (shard >= count)
+    throw new Error(
+      `discordjs-test-kit: ${name} is on shard ${shard}, but the bot runs ${count} ${count === 1 ? "shard" : "shards"}, counted from 0. A bot with \`shards: "auto"\` runs as many as createDiscord({ shards }) says`,
+    );
+  if (shardOf(id, count) !== shard)
+    throw new Error(
+      `discordjs-test-kit: ${name} can't be put on shard ${shard} of ${count} unless the test says how many there are: createDiscord({ shards: ${count} })`,
+    );
+}
+
+/**
+ * Under a ShardingManager, discord.js reports each shard to the parent process and asks it for the
+ * others' values (ShardClientUtil). In a test the parent is the test runner: it never answers, so
+ * `client.shard.broadcastEval` would hang. The manager says it's there with SHARDING_MANAGER; without
+ * it, `client.shard` is a stand-in the test made, which works.
+ */
+function refuseShardingManager(client: Client) {
+  if (client.shard && process.env.SHARDING_MANAGER)
+    throw new Error(
+      "discordjs-test-kit: the bot runs under discord.js's ShardingManager, which puts each shard in a process of its own, out of the test's reach. Start the bot's own client instead, without making a ShardingManager in the test. To test several shards, give that client `shards` or `shardCount`",
+    );
+}
+
 /**
  * A fake Discord for one test. Build the server, `start` your bot, act as members, then read what
  * the bot did. It shuts down when the test ends, and fails the test if the bot sent a request the kit doesn't model.
  */
 class Discord {
   private client?: Client;
+  /** The servers a test put on a shard. */
+  private readonly placed: PlacedGuild[] = [];
   /** Messages the bot created or edited since the latest action: the ones `waitForMessage` and `waitForDM` look at. */
   private readonly written = new Set<APIMessage>();
   private readonly markAction = () => this.written.clear();
@@ -668,14 +703,31 @@ class Discord {
   /**
    * A server. `community: true` makes it a Community server, the only kind where a bot can create a
    * stage or announcement channel. One with a stage from `discord.stageChannel` is a Community server already.
+   *
+   * `shard` is the shard that gets the server and its events, for a bot that runs several, counted
+   * from 0. Without it the server's id decides, as on Discord, and two servers made in the same
+   * millisecond land on the same shard. It works with up to 16 shards, or with the number
+   * `createDiscord({ shards })` says.
    * @example const server = discord.guild("SIN");
    * @example const server = discord.guild("SIN", { community: true });
+   * @example const second = discord.guild("Second", { shard: 1 });
    */
   guild<const G extends string>(
     name: G,
-    options: { community?: boolean } = {},
+    options: { community?: boolean; shard?: number } = {},
   ): Guild<G> {
-    return handle(this.mock.createGuild(name, options).id, name);
+    const { shard } = options;
+    if (shard !== undefined && (!Number.isInteger(shard) || shard < 0))
+      throw new Error(
+        `discordjs-test-kit: shard must be a whole number, 0 or more, not ${String(shard)}`,
+      );
+    const { id } = this.mock.createGuild(name, options);
+    if (shard !== undefined) {
+      const placed = { id, name, shard };
+      if (this.client?.isReady()) requireOnShard(this.client, placed);
+      this.placed.push(placed);
+    }
+    return handle(id, name);
   }
 
   /**
@@ -858,6 +910,10 @@ class Discord {
    * `permissions` are what the bot's invite link grants: the bot gets a role with them in every
    * guild, including one built after `start`. Without it, it has only @everyone's. `appOwner`
    * makes a member the application's owner, `client.application.owner`.
+   *
+   * A bot can run several shards in this process, with `shards` or `shardCount` in its client options.
+   * A client made under discord.js's `ShardingManager`, which runs each shard in a process of its own,
+   * is refused.
    * @example await discord.start(bot.client, { commands, permissions: Permission.SendMessages });
    */
   async start(
@@ -869,6 +925,7 @@ class Discord {
     } = {},
   ): Promise<void> {
     refuseOldDiscordJs(client);
+    refuseShardingManager(client);
     this.client = client;
     this.markAction();
     hookCollectors(client);
@@ -891,6 +948,7 @@ class Discord {
       if (!loggingIn) await client.login(this.mock.token);
       await ready;
     }
+    for (const guild of this.placed) requireOnShard(client, guild);
     if (options.commands)
       await client.application!.commands.set(options.commands);
   }
@@ -924,8 +982,9 @@ class Discord {
 
   /**
    * Discord is back after `disconnect`: the bot identifies again and receives every guild anew.
-   * Resolves once discord.js reports the shard ready. That takes up to 6.5s after the bot's last
-   * identify: @discordjs/ws waits 5s between identifies, plus up to 1.5s (SimpleIdentifyThrottler),
+   * Resolves once discord.js reports the shard ready, or every shard when the bot runs several. That
+   * takes up to 6.5s after the bot's last identify: @discordjs/ws waits 5s between identifies, plus
+   * up to 1.5s (SimpleIdentifyThrottler),
    * so a test that reconnects needs a longer timeout. The bot hears `shardReady`, not `clientReady`:
    * discord.js emits `clientReady` once per client (WebSocketManager.checkShardsReady), so setup
    * done there doesn't run again.
@@ -942,9 +1001,13 @@ class Discord {
   async reconnect(): Promise<void> {
     if (!this.client)
       throw new Error("discordjs-test-kit: reconnect needs a started bot");
-    const ready = once(this.client, "shardReady");
+    const waiting = new Set(this.client.ws.shards.keys());
+    const ready = on(this.client, "shardReady");
     this.mock.gateway.comeBack();
-    await ready;
+    for await (const [shard] of ready) {
+      waiting.delete(shard);
+      if (!waiting.size) return;
+    }
   }
 
   /**
@@ -2109,6 +2172,20 @@ export interface DiscordOptions {
         | GatewayIntentBits.MessageContent
       )[]
     | undefined;
+  /**
+   * How many shards Discord recommends, which is how many a bot with `shards: "auto"` runs. Default: 1.
+   * A bot that sets `shardCount` or lists its `shards` runs those instead.
+   *
+   * The shards run in the test's process and connect at once, where Discord has a small bot wait 5
+   * seconds between them.
+   * @example
+   * ```ts
+   * const discord = await createDiscord({ shards: 2 });
+   * const second = discord.guild("Second", { shard: 1 });
+   * await discord.start(new Client({ shards: "auto", intents, ...discord.clientOptions }));
+   * ```
+   */
+  shards?: number | undefined;
 }
 
 const PRIVILEGED = [
@@ -2125,7 +2202,11 @@ const PRIVILEGED = [
 export async function createDiscord(
   options: DiscordOptions = {},
 ): Promise<Discord> {
-  const { quietTimeMs = 100, privilegedIntents = PRIVILEGED } = options;
+  const {
+    quietTimeMs = 100,
+    privilegedIntents = PRIVILEGED,
+    shards = 1,
+  } = options;
   const notPrivileged = privilegedIntents.find((i) => !PRIVILEGED.includes(i));
   if (notPrivileged !== undefined)
     throw new Error(
@@ -2139,8 +2220,13 @@ export async function createDiscord(
     throw new Error(
       `discordjs-test-kit: quietTimeMs must be a number of milliseconds, 0 or more, not ${String(quietTimeMs)}`,
     );
+  if (!Number.isInteger(shards) || shards < 1)
+    throw new Error(
+      `discordjs-test-kit: shards must be a whole number, 1 or more, not ${String(shards)}`,
+    );
   return new Discord(
     await createDiscordMock({
+      shards,
       privilegedIntents: privilegedIntents.reduce((all, i) => all | i, 0),
     }),
     quietTimeMs,

@@ -292,11 +292,12 @@ export class DiscordState extends EventEmitter<{
   }
 
   createGuild(input: {
+    id?: string;
     name: string;
     ownerId?: string;
     community?: boolean;
   }): GuildRecord {
-    const id = snowflake();
+    const id = input.id ?? snowflake();
     // Every role is copied from @everyone. Discord sends `description` on roles (the contract run
     // saw it); discord-api-types doesn't list it yet.
     const everyone: APIRole & { description: string | null } = {

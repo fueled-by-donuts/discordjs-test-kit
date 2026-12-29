@@ -92,7 +92,7 @@ An event the Mock sends to the bot over the Gateway (op 0): `READY`,
 _Avoid_: emit, push, event (alone)
 
 **Session**:
-One identified Gateway connection, with its intents, sequence number and the
+One identified Gateway connection, with its intents, shard, sequence number and the
 dispatches it missed while disconnected. A resume picks the session back up and
 replays what it missed.
 

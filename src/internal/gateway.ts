@@ -22,6 +22,7 @@ import {
   soundboardSoundsOf,
   withoutContent,
 } from "./payloads.js";
+import { shardOf } from "./snowflake.js";
 import type { DiscordState, GuildRecord } from "./state.js";
 
 const PRIVILEGED =
@@ -47,11 +48,25 @@ export const applicationFlags = (privilegedIntents: number) =>
 interface Session {
   id: string;
   intents: number;
+  /** [shard_id, num_shards], as sent when identifying. */
+  shard: [number, number];
   seq: number;
   socket: WebSocket | null;
   /** Dispatches emitted while the socket was down, replayed on RESUME like Discord does. */
   missed: unknown[];
 }
+
+/**
+ * opcodes-and-close-codes, 4010: "You sent us an invalid shard when identifying". That it covers an id
+ * outside 0 to num_shards - 1 (events/gateway#sharding: "zero-based") is inferred. The one case the docs
+ * give, a bot in 150,000 guilds with the wrong shard count, isn't modelled.
+ */
+const validShard = ([id, count]: readonly [number, number]) =>
+  Number.isInteger(id) && Number.isInteger(count) && id >= 0 && id < count;
+
+/** Whether a shard is sent what happens in `guildId`, or outside any guild when undefined. */
+const covers = ([id, count]: Session["shard"], guildId?: string) =>
+  id === (guildId ? shardOf(guildId, count) : 0);
 
 export interface GatewayOptions {
   token: string;
@@ -131,6 +146,7 @@ export class Gateway {
         return;
       }
       const { op, d } = payload;
+      if (session && this.onOtherShard(session, op, d)) return;
       switch (op) {
         case GatewayOpcodes.Heartbeat:
           // docs.discord.food/gateway/gateway-events#heartbeat-ack: d is null.
@@ -150,16 +166,25 @@ export class Gateway {
             socket.close(4014, "Disallowed intent(s).");
             return;
           }
+          if (d.shard && !validShard(d.shard)) {
+            socket.close(4010, "Invalid shard.");
+            return;
+          }
+          // events/gateway-events#identify-structure: `shard` is optional.
+          const shard: Session["shard"] = d.shard ? [...d.shard] : [0, 1];
           session = {
             id: randomBytes(16).toString("hex"),
             intents: d.intents,
+            shard,
             seq: 0,
             socket,
             missed: [],
           };
           this.sessions.set(session.id, session);
-          const guilds = [...this.state.guilds.values()].filter((g) =>
-            this.state.botIn(g.id),
+          // events/gateway-events#ready-ready-event-fields, guilds: "When sharding is used they are
+          // filtered to that shard."
+          const guilds = [...this.state.guilds.values()].filter(
+            (g) => this.state.botIn(g.id) && covers(shard, g.id),
           );
           this.send(session, GatewayDispatchEvents.Ready, {
             v: 10,
@@ -175,7 +200,8 @@ export class Gateway {
             guilds: guilds.map((g) => ({ id: g.id, unavailable: true })),
             session_id: session.id,
             resume_gateway_url: this.url,
-            shard: [0, 1],
+            // "if sent when identifying".
+            shard: d.shard,
             application: {
               id: this.state.applicationId,
               flags: applicationFlags(this.options.privilegedIntents),
@@ -247,6 +273,25 @@ export class Gateway {
     socket.on("close", () => {
       if (session?.socket === socket) session.socket = null;
     });
+  }
+
+  /**
+   * Records a Gap when `session` asks about a guild another shard has, whatever the op. discord.js asks
+   * on the guild's own shard (Guild#shard); what Discord answers a bot that doesn't is unchecked.
+   */
+  private onOtherShard(session: Session, op: number, d: unknown) {
+    const { guild_id: one, guild_ids: several } = (d ?? {}) as {
+      guild_id?: string | string[];
+      guild_ids?: string[];
+    };
+    const other = [one ?? [], several ?? []]
+      .flat()
+      .find((id) => this.state.guilds.has(id) && !covers(session.shard, id));
+    if (!other) return false;
+    this.options.recordGap(
+      `gateway op ${op} on shard ${session.shard[0]} for guild ${other}, which shard ${shardOf(other, session.shard[1])} has`,
+    );
+    return true;
   }
 
   /**
@@ -386,8 +431,19 @@ export class Gateway {
 
   /** GUILD_CREATE for a guild created after the bot connected (docs: scenario 3, "joins a new guild"). */
   announceGuild(guild: GuildRecord) {
-    for (const session of this.sessions.values())
+    for (const session of this.sessionsFor(guild.id))
       this.sendGuild(session, guild);
+  }
+
+  /**
+   * The sessions a Dispatch goes to: a guild's to its shard, any other to shard 0. events/gateway#sharding:
+   * "Gateway events that do not contain a `guild_id` will only be sent to the first shard (`shard_id: 0`).
+   * This includes Direct Message (DM), subscription and entitlement events."
+   */
+  private sessionsFor(guildId?: string) {
+    return [...this.sessions.values()].filter((session) =>
+      covers(session.shard, guildId),
+    );
   }
 
   private sendGuild(session: Session, guild: GuildRecord) {
@@ -545,7 +601,7 @@ export class Gateway {
     if (this.state.botIn(guild.id)) this.announceGuild(guild);
   }
 
-  /** Dispatch to every session whose intents allow it. Nothing from a guild the bot isn't in. */
+  /** Dispatch to every session of its shard whose intents allow it. Nothing from a guild the bot isn't in. */
   dispatch(t: string, d: unknown, requiredIntent?: number) {
     this.dispatchAll(t, [d], requiredIntent);
   }
@@ -554,10 +610,17 @@ export class Gateway {
   dispatchAll(t: string, ds: unknown[], requiredIntent?: number) {
     const guildId = (ds[0] as { guild_id?: string } | undefined)?.guild_id;
     if (guildId && !this.hears(guildId)) return;
+    // Both name the guild in `id`. GUILD_CREATE, the third, goes through announceGuild.
+    const aboutGuild =
+      t === GatewayDispatchEvents.GuildUpdate ||
+      t === GatewayDispatchEvents.GuildDelete;
+    const sessions = this.sessionsFor(
+      aboutGuild ? (ds[0] as { id: string }).id : guildId,
+    );
     for (const d of ds) {
       const seen = guildId ? this.seenByBot(t, d) : d;
       if (seen === undefined) continue;
-      for (const session of this.sessions.values()) {
+      for (const session of sessions) {
         if (requiredIntent && !(session.intents & requiredIntent)) continue;
         this.send(session, t, seen);
       }
@@ -573,7 +636,7 @@ export class Gateway {
     build: (intents: number) => unknown,
   ) {
     if (!this.hears(guildId)) return;
-    for (const session of this.sessions.values())
+    for (const session of this.sessionsFor(guildId))
       if (session.intents & requiredIntent)
         this.send(session, t, build(session.intents));
   }
@@ -601,7 +664,7 @@ export class Gateway {
     const required = inGuild
       ? GatewayIntentBits.GuildMessages
       : GatewayIntentBits.DirectMessages;
-    for (const session of this.sessions.values()) {
+    for (const session of this.sessionsFor(guildId)) {
       if (!(session.intents & required)) continue;
       const exempt =
         !inGuild ||

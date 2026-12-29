@@ -19,6 +19,7 @@ And these get another refusal than before:
 
 ### Added
 
+- Bots that run several shards in one process, with `shards: "auto"`, `shardCount` or a list of `shards`. Each server and its events go to the shard Discord would pick, and direct messages go to shard 0. `createDiscord({ shards: 2 })` sets how many Discord recommends, and `discord.guild("Second", { shard: 1 })` picks a server's shard. `ShardingManager` starts other processes, so `start` refuses a bot under it and says why.
 - The bot can create an announcement channel, in a Community server.
 
 ### Fixed

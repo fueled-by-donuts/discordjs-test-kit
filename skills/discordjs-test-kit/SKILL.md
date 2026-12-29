@@ -108,6 +108,7 @@ it("should record the result when the winner reports", async () => {
 | make Discord fail a route                        | `discord.answerWith("POST", "/channels/:id/messages", respond.serverError(503))`                                                                    |
 | take a permission from the bot                   | `discord.deny(channel, "bot", Permission.SendMessages)`                                                                                             |
 | lose the gateway session                         | `discord.disconnect()`, act, `await discord.reconnect()` (give the test a 10 s timeout)                                                             |
+| run several shards                               | `createDiscord({ shards: 2 })` if the bot has `shards: "auto"`; `discord.guild("B", { shard: 1 })` picks a server's shard                           |
 | wait for a message                               | `await discord.waitForMessage(channel, /text/)`, or `waitForDM(member, /text/)`; only the bot's messages written since the latest action count      |
 | check the bot sent nothing more                  | `await discord.waitForIdle()`, then assert                                                                                                          |
 | let a menu or collector time out                 | `await discord.skipTime(60_000)`, then assert                                                                                                       |

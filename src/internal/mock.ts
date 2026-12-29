@@ -111,7 +111,7 @@ import { outranks } from "./roles.js";
 import { runnable, wall } from "./runnable-clock.js";
 import { registerScheduledEventRoutes } from "./scheduled-events.js";
 import { requireAcceptedRules } from "./screening.js";
-import { snowflake } from "./snowflake.js";
+import { snowflake, snowflakeOnShard } from "./snowflake.js";
 import { registerSoundboardRoutes } from "./soundboard.js";
 import { endStage, registerStageRoutes, startStage } from "./stages.js";
 import {
@@ -185,6 +185,8 @@ export interface BotMessage extends UserMessage {
 export interface DiscordMockOptions {
   /** Privileged intents enabled "in the developer portal". Default: all three. */
   privilegedIntents?: number;
+  /** How many shards GET /gateway/bot recommends. Default: 1. */
+  shards?: number;
   /** Discord voids an interaction not acknowledged within 3s. */
   interactionDeadlineMs?: number;
 }
@@ -449,6 +451,7 @@ export class DiscordMock {
   settling: Promise<void> | undefined;
   readonly interactionDeadlineMs: number;
   readonly privilegedIntents: number;
+  private readonly recommendedShards: number;
   apiUrl = "";
 
   /** Keeps the runnable clock advancing while this mock is open, for interaction deadlines. */
@@ -456,6 +459,7 @@ export class DiscordMock {
 
   constructor(options: DiscordMockOptions = {}) {
     this.interactionDeadlineMs = options.interactionDeadlineMs ?? 3_000;
+    this.recommendedShards = options.shards ?? 1;
     this.privilegedIntents =
       options.privilegedIntents ??
       GatewayIntentBits.GuildMembers |
@@ -561,15 +565,30 @@ export class DiscordMock {
 
   createGuild(
     name: string,
-    opts: { ownerId?: string; community?: boolean } = {},
+    {
+      shard,
+      ...opts
+    }: { ownerId?: string; community?: boolean; shard?: number } = {},
   ) {
-    const guild = this.state.createGuild({ name, ...opts });
+    const guild = this.state.createGuild({
+      name,
+      ...opts,
+      ...(shard !== undefined && { id: this.unusedIdOnShard(shard) }),
+    });
     // A guild built after grantBot added the bot through the same invite link, so the bot gets the
     // same role there (topics/oauth2#bot-authorization-flow: the permissions are granted on join).
     if (this.invitePermissions !== undefined)
       this.addBotRole(guild, this.invitePermissions);
     this.gateway.announceGuild(guild);
     return guild;
+  }
+
+  /** Ids on one shard share their time for minutes, so one can come back after 4096 others. */
+  private unusedIdOnShard(shard: number): string {
+    let id: string;
+    do id = snowflakeOnShard(shard, this.recommendedShards);
+    while (this.state.guilds.has(id));
+    return id;
   }
 
   /** A category; pass it as `parent` to `createTextChannel`. */
@@ -2321,18 +2340,21 @@ export class DiscordMock {
     rest.route("GET", "/gateway", () =>
       respond.json({ url: this.gateway.url }),
     );
+    // events/gateway#session-start-limit-object: max_concurrency is how many identifies fit in 5
+    // seconds. Discord gives a small bot 1, so its shards connect 5s apart (@discordjs/ws's
+    // SimpleIdentifyThrottler). Here every shard connects at once, so a test doesn't wait for them.
     rest.route(
       "GET",
       "/gateway/bot",
       authed(() =>
         respond.json({
           url: this.gateway.url,
-          shards: 1,
+          shards: this.recommendedShards,
           session_start_limit: {
             total: 1000,
             remaining: 1000,
             reset_after: 86_400_000,
-            max_concurrency: 1,
+            max_concurrency: 1000,
           },
         }),
       ),

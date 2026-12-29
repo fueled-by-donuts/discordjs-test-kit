@@ -116,4 +116,5 @@ The share of Discord's API the kit's tests reach at each release, counting the R
 - [Discord rules the kit enforces](site/src/content/docs/reference/discord-rules.md), by area
 - [What's missing](site/src/content/docs/reference/missing.md) from Discord's API: areas, fields, and every route and event
 - [Discord failing](site/src/content/docs/recipes/discord-failing.mdx): 5xx, rate limits, lost sessions
+- [Several shards](site/src/content/docs/recipes/several-shards.mdx): test a sharded bot, with servers on the shards you pick
 - [Testing guide](skills/discordjs-test-kit/SKILL.md): the skill agents read
