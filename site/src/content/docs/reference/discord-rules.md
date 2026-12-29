@@ -1,42 +1,585 @@
 ---
 title: Discord rules the kit enforces
-description: Every Discord rule the kit models, by area, and the known differences from Discord.
+description: Every Discord rule the kit follows, by area, and the known differences from Discord.
 ---
 
-A request the kit doesn't model fails the test, naming the route. A behaviour marked "inferred" is modelled from the docs and not yet checked against Discord.
+Look up an area to see what the kit does there, and which error your bot gets.
 
-| Area                        | What the kit does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Permissions                 | Computed from @everyone, roles and channel overwrites. Missing VIEW_CHANNEL gives 50001, missing SEND_MESSAGES gives 50013. Fetching, pinning or publishing a message without READ_MESSAGE_HISTORY gives 50001. In a voice or stage channel, missing CONNECT gives 50001 on every request about it but a new invite. A timed-out member keeps only VIEW_CHANNEL and READ_MESSAGE_HISTORY. An overwrite the bot writes can only change permissions the bot holds; what was there already doesn't count. Changing a category's overwrites reaches the channels synced with it. The gateway sends a channel the bot can't view as `___hidden___`. Checked nightly, but for the members' side. Guilds get a human owner by default, because owners bypass every check.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Intents                     | No GUILD_MESSAGES, no MESSAGE_CREATE. No MESSAGE_CONTENT, empty content/embeds/attachments/components/poll unless DM, mention or own message. No GUILD_PRESENCES, GUILD_CREATE carries only the bot's own member, and no PRESENCE_UPDATE. With it, `setPresence` sends PRESENCE_UPDATE (only the user's id, as guaranteed) in each shared guild, and GUILD_CREATE lists members already online; everyone starts offline. Privileged intent not "enabled in the portal" (`createDiscord({ privilegedIntents })`, all three by default): close 4014. Without Message Content enabled in the portal, fetched messages (one, a page, pins) lose their content too, with the same exceptions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Commands                    | `runCommand()`, `runUserCommand()` and `runMessageCommand()` only work for commands the bot actually registered via `PUT /applications/.../commands`. A command Discord would refuse is refused (50035): its name, description, options, choices and translations, two of the same name, more than 100 slash commands, or 15 user or message commands (30032). Commands for a guild the bot isn't in are an unmodelled request (Discord refuses them; how isn't documented), and running a command then names that refused registration. Options are typed and validated against the registered schema (required, unknown, wrong type, choices). An autocomplete sends the typed option with `focused: true` and skips required options; the option must have `autocomplete` set, the bot must answer with callback type 8, and more than 25 choices is 50035. Single-command create (an upsert: 201 new, 200 existing), get, edit and delete work as well as the bulk `PUT`; an unknown id is 10063 (inferred), and renaming onto a used name is an unmodelled request.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Interactions                | Unacknowledged after 3s: 10062. Edited or followed up after 15 minutes: 50027 (the HTTP status, 401, is inferred). Acknowledged twice: 40060 (codes from Discord's table; HTTP statuses inferred). Deferred replies show as loading until edited; a followUp right after a defer edits the loading message. `deleteReply` removes the reply (a `runCommand` waiting on a deleted defer fails, saying so); an update to a deleted message is 10008, and an answer in a deleted channel 10003 (inferred); followups can be fetched, edited and deleted by id, except ephemeral ones, which the docs don't support (an unmodelled request). Callback types 6/7 on a slash command are an unmodelled request. Ephemeral replies don't reach the gateway (inferred). A command's reply carries `interaction`, with the command's name and who ran it (that a form's answer and a followup don't is inferred); the answer to a button points at the button's message, and the answer to a message command at that message.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Components                  | A button is pressed by its label, an option picked by its label; none or several matching, disabled, or a link button fails. Only the invoker can use an ephemeral message's components. User, role, mentionable and channel selects take members (of the guild), roles and channels (the picker can view, of the select's `channel_types`), with `resolved` as discord.js reads it (what the picker offers is inferred). Components V2 (`IS_COMPONENTS_V2`): up to 40 components counting nested ones (50035, inferred); no `content`, `embeds`, `poll` or stickers beside them, and no taking the flag off a message (50035); a File shows a file on the message by `attachment://`, never a url (50035). Text Displays are the text `waitForMessage` reads. Discord's limits on each part answer 50035 as Discord words it: a select with no options, two components with the same `custom_id`, a label over its length, a button without a `custom_id`. A custom emoji's id and a premium button's SKU aren't checked: the kit can't tell one Discord would refuse from one the test didn't create. Components without an `id` get one, numbered depth first from 1 (order inferred).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Limits                      | Sends, edits, interaction replies and followups over Discord's limits get 400 + 50035: content 2000, 10 embeds, embed title 256, description 4096, 25 fields (name 256, value 1024), footer 2048, author 256, 6000 in total, and something to show; 5 rows of 5 buttons, custom_id 100, button label 80, 25 select options. The per-field error codes are inferred. A member's option values outside `min_value`/`max_value`/`min_length`/`max_length` are refused, as the Discord app does.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Members                     | `GET`/`PATCH` member (nick, roles, timeouts up to 28 days, a nick up to 32 characters; more is 50035, checked before permissions), role add/remove, kick, ban, unban, ban lookups. Each checks the bot's permission (Manage Nicknames, Manage Roles, Moderate Members, Kick Members, Ban Members) and the role hierarchy: nobody acts on the owner, the bot only acts on members and roles below its highest role, and admins can't be timed out. Refusals are 50013; unknown member, role and ban are 10007, 10011, 10026 (pairings inferred). The role that holds the bot's `permissions` is its own (`guild.roles.botRoleFor(client.user)`): nobody can give it or take it (50013). Roles: create, edit and delete with Manage Roles, only below the bot's highest role and only granting permissions the bot holds; GUILD_ROLE_* dispatches. A new role takes position 1 and the others keep theirs (checked nightly); of two roles on one position, the older ranks higher. Deleting a channel overwrite fires CHANNEL_UPDATE. Setting one allows or denies only permissions the bot holds guild-wide or in the category, unless it has Manage Roles in an overwrite on that channel (else 50013, checked nightly). `GET` lists every role. The bot can leave a guild (`DELETE /users/@me/guilds/:id`) or be kicked (`kickBot`): GUILD_DELETE, then nothing from that guild, and its routes answer 50001 (inferred). List members (ascending by id, `limit` 1-1000, `after`) and search them by the start of a username or nickname (case-insensitive, inferred; docs.discord.food says "contains"). Bulk ban needs Ban Members and Manage Server, at most 200 ids; it reports who failed (already banned, ranked above the bot, the owner or the bot), and none banned is 500000. Get one role, role member counts (without @everyone), and role positions with Manage Roles: a move renumbers the server's roles from 1 and sends GUILD_ROLE_UPDATE for each that changed; a role moved above the bot's highest is 400 with 50013 (checked nightly). Members give, remove, edit and move roles below their own highest with Manage Roles. Channel positions with Manage Channels, stored as sent. The bot's own nickname needs Change Nickname. A ban's `delete_message_seconds` (0-604800) removes the member's messages from that window across the server, threads included, without message-delete events (whether Discord sends them isn't documented). `discord.member(…, { acceptedRules: false })` joins with `pending` true, and the kit refuses what they do in the server until `acceptRules()` sends GUILD_MEMBER_UPDATE with `pending` false; it follows the docs and isn't checked. The bot sets its own server avatar, banner and bio (up to 300 characters). Member flags and role icons are unmodelled requests.               |
-| Threads                     | Thread names are 1-100 characters, and a thread archives after 60, 1440, 4320 or 10080 minutes (50035). A forum has one pinned post (30047; the limit is inferred). A thread started from a message takes its id; the message gets HAS_THREAD, and a second start is 160004. Threads without a message default to private, which only GUILD_TEXT allows; the bot needs Create Public or Create Private Threads (inferred for the from-message route; the 201 and THREAD_MEMBER_UPDATE are checked nightly). Thread members: add, remove, get, list, with THREAD_MEMBERS_UPDATE. A member can post in a private thread only once added, by the bot or by a message there that pings them (inferred for a member's message and an interaction's answer). `PATCH` a thread: name, archived, locked, auto-archive, with Manage Threads or creator rules; acting on an archived thread is 50083. The bot posting in an archived thread unarchives it. In a locked one it's 50001 without Manage Threads. The thread's creator can lock it without Manage Threads, and is then refused every change to it (50001, or 160005 when it's archived too). Slowmode needs Manage Threads. Posting in a thread checks SEND_MESSAGES_IN_THREADS (50001). Starting a thread, renaming it and adding or removing a member leave Discord's own messages in the channel or the thread. The bot can delete a thread it started while no message is left in it: the notice of a new name counts, a forum post's first message and a private reply don't (the reply is inferred); any other needs Manage Threads, and Manage Channels isn't enough (50013, checked nightly). Renaming a thread to an empty name keeps the name it has. Deleting one fires THREAD_DELETE. Forums: tags from `discord.forum(…, tags)`, members' posts with `tags` by name. The bot opens a post with Send Messages (50001 without; Create Public Threads ignored, as documented), a first message, which can carry files and stickers, slowmode and `applied_tags`; without a tag where the forum requires one it's 40067, and with an empty message 50006. A post's `message_count` leaves its first message out (checked nightly). A poll or a reply on that message is an unmodelled request. `PATCH` `applied_tags`: up to 5 of the forum's tags (else 50035, inferred), a moderated tag only with Manage Threads. Archived threads: public lists public and announcement threads; private lists private threads and needs Manage Threads too (without it, 50001 Missing Access, checked nightly); joined lists the private threads the bot is in, by id; each carries the bot's thread members. `with_member` is an unmodelled request. When the bot gains access to a channel, through an overwrite or a role, it gets THREAD_LIST_SYNC with the channel's active threads it can reach. |
-| Messages                    | An embed, a poll or a link Discord would refuse is refused with its error (50035): a field without a name or a value, a title over 256 characters, over 6,000 in all, a link such as `https://example`. An emoji counts for one character. Text loses the spaces around it, and a message with nothing in it is 50006, by an edit too. A category or a forum takes no message (50008). Pings: `mentions`, `mention_roles` and `mention_everyone` are worked out from the text and `allowed_mentions`. @everyone, @here and a role that isn't mentionable need Mention Everyone; without it the message is sent and doesn't ping them. Text in code pings nobody, and neither does a user outside the server. A reply pings the author it answers unless `replied_user` is false. An interaction's reply pings only users unless `allowed_mentions` says otherwise, as documented. An edit that changes the text works them out again. Files need Attach Files (50013), in an edit too: up to 10 a message (50035), 20 MiB each (413 with 40005), served by the kit under the name and type Discord gives them. A file uploaded in an edit replaces those there, unless the edit's `attachments` list them. A reply needs Read Message History (160002) and can't answer a system message (50035); with `fail_if_not_exists` false it can answer one that's gone. A forward has nothing else in the message (160011), needs Read Message History where it comes from (160009), can't be a poll (50035), and can't be edited (160013). A nonce, 25 characters at most, comes back in the answer and in MESSAGE_CREATE. With `enforce_nonce`, one the bot used in that channel in the last 5 minutes gets the first message back and sends nothing. Text to speech without Send TTS Messages is sent as plain text. Stickers: up to 3 (50035), the server's own or Discord's; any other is 50081. Most of this is checked nightly.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Pins, deletes and reactions | A reaction's emoji is taken in the forms Discord takes, down to the variation selector: `❤` and `❤️`, but not `👍` with one added; a letter alone (`🇾`), but not two that aren't a flag (10014). Pin and unpin need Pin Messages, not Manage Messages (split on 2026-02-23), and Read Message History (50001); a voice or stage channel's chat takes no pin (50019). Reacting needs Add Reactions but not Read Message History. CHANNEL_PINS_UPDATE; pins list newest first, 250 at most (30003). Bulk delete: guild channels, Manage Messages, 2-100 ids (50035, checked for too few), unknown ids skipped, over two weeks old 50034, a duplicate 50035 (inferred); one MESSAGE_DELETE_BULK. Removing another user's reaction, one emoji's or all needs Manage Messages and fires MESSAGE_REACTION_REMOVE, _REMOVE_EMOJI or _REMOVE_ALL; listing who reacted needs Read Message History (without it, 50001; checked nightly). In a DM the bot deletes only its own messages; another user's is 50003 (inferred).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Channels                    | `PATCH` a guild channel with Manage Channels: name (1-100), topic (1024, or 4096 in a forum), nsfw, slowmode (0-21600), position (from 0), category, a voice channel's user limit (99, or 10,000 on a stage), bitrate (8,000 to 96,000, or 64,000 on a stage), region and video quality, overwrites and `lock_permissions` (those two also need Manage Roles, and only permissions the bot holds guild-wide or in the category). CHANNEL_UPDATE. A bot creates a stage or an announcement channel only in a Community server (`discord.guild(name, { community: true })`), else 50024 for a stage and 50035 for an announcement channel. A forum's tags: 20 at most, names up to 50 characters and unique (40061), an emoji that exists (50035); a new post takes the forum's default slowmode. Other fields are an unmodelled request; members' posts don't wait for slowmode yet. `GET /guilds/:id/channels` lists the channels the bot can view, no threads; a category shows when the bot can view it or a channel in it (the second part inferred).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Guilds                      | `GET /users/@me/guilds` lists the guilds the bot is in (ascending id order inferred). `GET` a guild, with approximate counts when asked (presences are always 0). `PATCH` a guild's name (2-100 characters, else 50035) with Manage Server, firing GUILD_UPDATE; other fields are an unmodelled request. The bot reads and changes the widget settings (`enabled`, `channel_id`) with Manage Server; the widget starts off (inferred), 50013 without the permission is inferred, and a channel from another guild is an unmodelled request. `client.fetchGuildWidget()` answers 50004 while the widget is off (403 inferred); it lists voice and stage channels @everyone can view and join, and up to 100 online members with anonymised ids counting from 0 (the bot itself isn't listed). A widget with an invite channel is an unmodelled request: Discord doesn't document the invite it makes. `client.fetchGuildPreview()` works for a guild the bot is in, with member and online counts; any other guild is an unmodelled request. Templates: with Manage Server the bot makes one per guild (a second is 30031), lists, syncs, renames and deletes it; anyone fetches it by code (unknown is 10057). The snapshot keeps roles and channels under placeholder ids, without members; the template shows as out of sync once the guild changes (which fields it compares is inferred). The bot renames itself (2-32 characters) and sets or clears its avatar: USER_UPDATE. It edits its app's description and icon, and the icon becomes its avatar too. A broken picture is 50035 as the icon, and clears the avatar when sent as the avatar (checked nightly). Other account and app fields are unmodelled requests. `GET /gateway` answers the URL.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Invites                     | Create (Create Invite; max_uses 0-100, else 50035; max_age 0-604800, else 50035 (checked nightly)), list a channel's (Manage Channels) or the guild's (Manage Server or View Audit Log, metadata only with Manage Server), get by code (10006 when unknown), delete (Manage Channels or Manage Server). Without `unique`, the bot's invite to the channel with the same settings is reused (inferred). INVITE_CREATE and INVITE_DELETE need GUILD_INVITES and, per discord.js, Manage Channels in the channel (inferred). A join through an invite raises its uses; one that reaches max_uses is deleted with INVITE_DELETE (inferred). Expiry isn't modelled.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Voice                       | Voice and stage channels have a chat, where members and the bot write as in a text channel. Members join, move and leave voice channels, and a full one only with Move Members: VOICE_STATE_UPDATE with GUILD_VOICE_STATES, and GUILD_CREATE carries their voice states and members. `PATCH` member `channel_id` (Move Members, plus Connect to the target; null disconnects), `mute` (Mute Members), `deaf` (Deafen Members); someone not in voice is 40032, an unknown channel 10003 and a text channel 50024, all 400. A move ends the channel left before the one joined starts. The bot moved or disconnected has its voice connection closed: 4014 when others stay in the call, 4022 when it was alone; a move gives it a new VOICE_SERVER_UPDATE. Deleting a voice channel takes everyone out of it. A channel's status and start time come in their own events, on request (opcode 43), and the status also with the channel in GUILD_CREATE and CHANNEL_UPDATE, though not over REST. `GET` a member's voice state (10065 when not in voice, inferred). @everyone has Connect and Speak, as in a new server (inferred). The bot connects too: its op 4 gets VOICE_STATE_UPDATE (under GUILD_VOICE_STATES, so `@discordjs/voice` needs that intent) and VOICE_SERVER_UPDATE pointing at a fake voice server, which speaks voice gateway v8 over TLS (a certificate made per run for 127.0.0.1 and trusted only in the test's process, Node 22.15+) and UDP: Identify, Ready, IP discovery, Select Protocol, Session Description, heartbeats, Speaking and `aead_aes256_gcm_rtpsize` RTP, decrypted to tell sound from silence. A full channel gives no answer unless the bot has Move Members, and neither does one it can't see or connect to, or one that isn't a voice channel. Joining the channel it's in gives VOICE_STATE_UPDATE alone. The bot must offer DAVE (else 4017, inferred); the call then runs without end-to-end encryption, as the MLS group isn't modelled. Resume and other users' audio are unmodelled requests or not sent. A Lavalink bot gets the events it forwards; the Lavalink node itself is out of scope.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Scheduled events            | Members create, edit and delete voice-channel or place events: GUILD_SCHEDULED_EVENT_CREATE, UPDATE and DELETE with GUILD_SCHEDULED_EVENTS (to every bot with the intent, inferred), audit log entries 100-102, and GUILD_CREATE's `guild_scheduled_events`. Create needs Create Events (plus View Channel and Connect in a voice event's channel); editing or deleting someone else's needs Manage Events; only a SCHEDULED event can be edited. `GET` the guild's events and one event (10070 when unknown); Members mark events Interested (`markInterested`, `unmarkInterested`): GUILD_SCHEDULED_EVENT_USER_ADD and _REMOVE, `with_user_count`, and the subscriber list (the creator starts subscribed). A place event made by a member ends an hour after it starts (the Discord app's default isn't documented). The bot creates voice and place events (GUILD_ONLY; a place event needs a location and an end), edits them, moves status SCHEDULED to ACTIVE to COMPLETED or to CANCELED (other changes are 50035, inferred) and deletes them. The bot sets and replaces an event's cover (`image`: a PNG, JPEG or WebP data URI; another type is 50035, inferred). Stage events, a GIF cover, removing a cover and recurrence are unmodelled requests.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Emojis and stickers         | Members add, rename and delete custom emojis (names 2-32) and stickers (2-30): GUILD_EMOJIS_UPDATE and GUILD_STICKERS_UPDATE with the whole list, with GUILD_EXPRESSIONS, which discord.js turns into `emojiCreate`, `emojiUpdate`, `emojiDelete` and the sticker events; audit log entries 60-62 and 90-92. Creating needs Create Expressions; changing someone else's needs Manage Expressions. 50 emojis (and 50 animated) and 5 stickers per guild, as without boosts: 30008 past that. The bot lists and gets both (`user` only with Create or Manage Expressions, as documented), and creates (an image data URI; a GIF is animated, inferred), edits (`name`, `roles`) and deletes emojis. The bot uploads stickers (a PNG or GIF file; tags 1-200 characters), edits their name, description and tags, and deletes them; past 5 is 30039. `client.fetchSticker(id)` gets a sticker from any guild the bot is in, without `user`; an unknown id is 10060, and one of Discord's own stickers is an unmodelled request. Application emojis: the bot uploads, lists, gets, renames and deletes up to 2,000, names unique. Lottie stickers, a sticker over 500 KiB, and the application's limit of 2,000 emojis are unmodelled requests. An emoji goes up to 2 MiB, and an application's emoji names are unique (50035).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Soundboard                  | The bot uploads (Create Expressions; an audio data URI; name 2-32, volume 0-1, 1 by default), lists, gets, edits (`name`, `volume`, emoji) and deletes guild sounds; changing someone else's needs Manage Expressions. GUILD_SOUNDBOARD_SOUND_CREATE, UPDATE and DELETE with GUILD_EXPRESSIONS; audit log entries 130-132; GUILD_CREATE's `soundboard_sounds`. 8 sounds per guild, as without boosts: 30045 past that; 10097 for an unknown sound. Op 31 (`client.guilds.fetchSoundboardSounds`) answers with SOUNDBOARD_SOUNDS for each guild. Bad fields answering 50035 and leaving `user` out of GUILD_CREATE and SOUNDBOARD_SOUNDS are inferred, not checked. The bot plays one of the guild's sounds in the voice channel it's connected to with Speak and Use Soundboard (204), and hears VOICE_CHANNEL_EFFECT_SEND with GUILD_VOICE_STATES (hearing its own effect is inferred). A sound over 512 KiB, an emoji the guild doesn't have, the default sounds, another guild's sound, and playing while not connected, muted or deafened are unmodelled requests; the 5.2-second limit isn't checked.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Prune                       | `GET` and `POST` `/guilds/:id/prune` with Manage Server and Kick Members: `days` 1-30 (7 by default), members with no roles or only roles in `include_roles`, unseen for `days`. Begin Prune fires GUILD_MEMBER_REMOVE for each; `pruned` is null when `compute_prune_count` is false. Inferred, not checked: who counts as unseen (`discord.member(…, { inactiveDays })`, everyone else was seen just now), 50035 for days out of range, one MEMBER_PRUNE audit log entry. A role at or above the bot's in `include_roles` is an unmodelled request; PRUNE_REQUIRES_ADMIN isn't modelled.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Stages                      | `discord.stageChannel`; a moderator (Manage Channels, Mute Members and Move Members) starts and ends a stage with a topic of 1-120 characters: STAGE_INSTANCE_CREATE and DELETE under GUILDS, audit log entries 83 and 85, GUILD_CREATE's `stage_instances`. `GET /stage-instances/:channel` (10067 when not live). The bot opens, retitles (STAGE_INSTANCE_UPDATE) and ends a stage it moderates. Members join a stage with `joinVoice`. The bot brings a member up to speak or back to the audience with Mute Members, and raises or lowers its own hand with Request to Speak (lowering and moving itself to the audience need nothing): VOICE_STATE_UPDATE; bringing a member up stamps their raised hand, as documented. 10065 for someone not in voice and 50013 are inferred, not checked. Members join unsuppressed, which is unchecked. Linking a scheduled event, the start notification and a second stage in one channel are unmodelled requests; stages don't close on their own.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Outages                     | `discord.startOutage(guild)`: GUILD_DELETE with `unavailable: true`, then nothing from that guild until `endOutage` sends GUILD_CREATE (discord.js `guildUnavailable`, `guildAvailable`). A bot that connects during one gets GUILD_DELETE instead of GUILD_CREATE. REST keeps answering (inferred, not checked).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| AutoMod                     | The bot lists, gets, creates, edits and deletes rules with Manage Server (50013 without; TIMEOUT actions also need Moderate Members). Lists of actions, regexes with look-around or a backreference, and a mention limit over 50 answer 50035, and so does a second rule of a kind that allows one. SPAM and KEYWORD_PRESET rules are kept and listed, but never block anything: Discord doesn't publish its word lists. KEYWORD (keyword strategies `cat*`, `*dog`, `*ana*`, whole words, case-insensitive; `regex_patterns` run as JavaScript RegExps, which mostly agree with Rust's, inferred; `allow_list`) and MENTION_SPAM rules check what members post, minus exempt roles and channels; nobody else is exempt (inferred). BLOCK_MESSAGE makes the post throw `AutoMod blocked …` and creates no message; SEND_ALERT_MESSAGE posts an AUTO_MODERATION_ACTION message with an `auto_moderation_message` embed; TIMEOUT times the member out. Each action sends AUTO_MODERATION_ACTION_EXECUTION (content only with MESSAGE_CONTENT) and an audit entry (143-145); rule changes send AUTO_MODERATION_RULE_* and entries 140-142, all only to a bot with Manage Server. Field limits answer 50035. unmodelled requests: MEMBER_PROFILE rules, BLOCK_MEMBER_INTERACTION, a regex JavaScript can't compile. Edited messages aren't checked.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Polls                       | The bot sends a poll with Send Polls in a guild channel: a question of up to 300 characters, 1-10 answers of up to 55, 1-768 hours (24 by default), else 50035; not beside components v2. Answer ids count from 1. Members vote by answer text: one answer unless `allow_multiselect`, MESSAGE_POLL_VOTE_ADD and REMOVE with GUILD_MESSAGE_POLLS or DIRECT_MESSAGE_POLLS, one per answer. A second vote before `unvote` throws (the Discord app's rule, inferred). End Poll on the bot's own poll finalizes the results, fires MESSAGE_UPDATE and posts a POLL_RESULT message with a `poll_result` embed (victor fields left out on a tie, inferred); 520006 on a message without a poll, 520001 once ended (inferred). Get Answer Voters with `after` and `limit`. Polls don't end on their own as time passes. The bot can edit a poll message's content and components, and the poll stays (checked nightly); sending a new `poll` in an edit, and ending someone else's poll, are unmodelled requests.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Typing                      | Members start typing: TYPING_START with their member, under GUILD_MESSAGE_TYPING (DIRECT_MESSAGE_TYPING in DMs). The bot's `sendTyping` answers 204 and fires TYPING_START too, as documented. No permission is documented: seeing the channel is assumed, and typing where the bot can't send messages is 50001 Missing Access (checked nightly).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Command permissions         | An admin's overrides (`setCommandPermissions`) fire APPLICATION_COMMAND_PERMISSIONS_UPDATE; the bot can list them for the guild or get one command's (10066 when it has none, inferred). Deleting a command drops its overrides. An override naming a member decides whether they can run that command, over `default_member_permissions`; role, @everyone, channel and app-level overrides aren't enforced, because their precedence is documented only as a flowchart image. Editing overrides needs a Bearer token: an unmodelled request.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Webhooks                    | Create (Manage Webhooks; a name of 1-80 characters without "clyde" or "discord", else 50035), list a channel's or the guild's, get, rename and delete, with or without the token; WEBHOOKS_UPDATE with GUILD_WEBHOOKS. Executing posts a message whose author is the webhook (or `username`), with `webhook_id`; `wait=true` or a file answers the message, otherwise 204; an empty one is 50006. It can send files without Attach Files, and pings @everyone if whoever made the webhook could. A nonce, a reply and stickers are ignored, as on Discord. A bot's `WebhookClient` reaches the mock when built with `discord.clientOptions` as its options. Moving a webhook to another channel needs Manage Webhooks in both (inferred). Get, edit and delete a message the webhook sent (10008 for any other). Following an announcement channel makes a channel follower webhook in the target (Manage Webhooks there); the bot crossposting a post (Send Messages and Read Message History, 50001 without; plus Manage Messages for someone else's) flags it CROSSPOSTED and copies it to each follower flagged IS_CROSSPOST; a second crosspost is 40033, a non-announcement channel 50024 (pairings inferred). A webhook has its own picture. It posts in its channel's threads by `thread_id`, opening an archived one again, and even in a locked one; another channel's thread is 10003. In a forum it starts a post with `thread_name` and `applied_tags`, and naming neither or both is 220001 or 220002. `webhook.url` starts with the kit's own address, so `new WebhookClient({ url })` refuses it: build the client from the webhook's `id` and `token`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Audit log                   | Kicks, bans, unbans, member updates (nick, timeout, mute, deaf), a member's role changes (`$add`/`$remove`), role edits and moves, deleting someone else's message and bulk deletes are logged, by the bot or by a moderator (`kick`, `ban`, `giveRole`, `editRole`, `moveRole`), with the `X-Audit-Log-Reason`. `GET` the log with View Audit Log: `user_id`, `action_type`, `before`, `after`, `limit`; newest first, oldest first with `after`. GUILD_AUDIT_LOG_ENTRY_CREATE goes to a bot with View Audit Log and GUILD_MODERATION. Entry merging, voice moves and every other action type aren't logged yet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Gateway                     | Bad token on identify or resume: 4004. Unparseable payload: 4002. Op 8 (`members.fetch()`) answers with GUILD_MEMBERS_CHUNK; a full member list needs GUILD_MEMBERS. Op 3 (`setPresence`) is accepted and dropped (inferred). Op 31: see Soundboard. Any other op the mock doesn't answer is an unmodelled request. Dropped connection: discord.js resumes and missed events are replayed. A guild and its events go to shard `(guild_id >> 22) % num_shards`, the rest to shard 0. A shard id outside 0 to `num_shards - 1`: 4010 (which ids Discord refuses is inferred). A request on the gateway about a guild another shard has is an unmodelled request. `max_concurrency` is 1000 so shards connect at once; Discord gives a small bot 1.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+- **Inferred** means the rule comes from the docs and hasn't been checked against Discord.
+- **Checked nightly** means a bot compares it with a real Discord server every night.
+- **Not supported** means the test fails and names the request. See [What's missing](/reference/missing/).
+
+A number such as 50013 is Discord's error code.
+
+## Permissions
+
+Checked nightly, except for what members do.
+
+- Permissions come from @everyone, roles and channel overwrites.
+- Without View Channel: 50001.
+- Without Send Messages: 50013.
+- Fetching, pinning or publishing a message without Read Message History: 50001.
+- In a voice or stage channel, without Connect: 50001 on every request about it, except creating an invite.
+- A timed-out member keeps only View Channel and Read Message History.
+- An overwrite the bot writes can only change permissions the bot holds. What was there already doesn't count.
+- Changing a category's overwrites changes the channels synced with it.
+- The gateway sends a channel the bot can't view as `___hidden___`.
+- A server has a human owner by default, because owners bypass every check.
+
+## Intents
+
+- Without `GUILD_MESSAGES`, the bot gets no `MESSAGE_CREATE`.
+- Without `MESSAGE_CONTENT`, a message's content, embeds, attachments, components and poll are empty. DMs, messages that mention the bot and the bot's own messages keep them.
+- Without `GUILD_PRESENCES`, `GUILD_CREATE` carries only the bot's own member, and there is no `PRESENCE_UPDATE`.
+- With `GUILD_PRESENCES`, a member's `setPresence` sends `PRESENCE_UPDATE` in each shared server. Its user has only an id, which is all Discord guarantees.
+- With `GUILD_PRESENCES`, `GUILD_CREATE` lists the members already online. Everyone starts offline.
+- A privileged intent that isn't turned on in the portal closes the connection with 4014. `createDiscord({ privilegedIntents })` says which are on, all three by default.
+- If Message Content isn't turned on in the portal, fetched messages lose their content too (one message, a page or pins), with the same exceptions.
+
+## Commands
+
+- `runCommand()`, `runUserCommand()` and `runMessageCommand()` only work for commands the bot registered with `PUT /applications/.../commands`.
+- A command Discord would refuse is refused with 50035, for its name, description, options, choices or translations, or because two have the same name.
+- More than 100 slash commands, or 15 user or message commands: 30032.
+- Commands for a server the bot isn't in are not supported. Discord refuses them, but how isn't documented. Running such a command names the refused registration.
+- Options are checked against the registered command: required, unknown, wrong type, choices.
+- Autocomplete sends the typed option with `focused: true` and skips required options.
+- The option must have `autocomplete` set, and the bot must answer with callback type 8.
+- More than 25 autocomplete choices: 50035.
+- The bot can create, get, edit and delete a single command, or send them all with the bulk `PUT`.
+- Creating a command that exists updates it: 201 for a new one, 200 for an existing one.
+- An unknown command id: 10063 (inferred).
+- Renaming a command to a name already used is not supported.
+
+## Interactions
+
+- Not answered after 3 seconds: 10062.
+- Edited or followed up after 15 minutes: 50027. The HTTP status, 401, is inferred.
+- Answered twice: 40060. The codes are from Discord's table; the HTTP statuses are inferred.
+- A deferred reply shows as loading until it's edited. A `followUp` right after a defer edits the loading message.
+- `deleteReply` removes the reply. A `runCommand` waiting on a deleted defer fails and says so.
+- Updating a deleted message: 10008.
+- Answering in a deleted channel: 10003 (inferred).
+- Follow-ups can be fetched, edited and deleted by id. For ephemeral ones this is not supported, as in Discord's docs.
+- Callback types 6 and 7 on a slash command are not supported.
+- Ephemeral replies don't reach the gateway (inferred).
+- A command's reply carries `interaction`, with the command's name and who ran it. That a form's answer and a follow-up don't carry it is inferred.
+- The answer to a button points at the button's message.
+- The answer to a message command points at that message.
+
+## Components
+
+- Members press a button and pick an option by its label. It fails when no label matches, when several do, when the component is disabled, or when the button is a link.
+- Only the member who ran the command can use the components of an ephemeral message.
+- User, role, mentionable and channel selects take members of the server, roles, and channels the member can view that fit the select's `channel_types`. What the picker offers is inferred.
+- `resolved` is filled in as discord.js reads it.
+- Components V2 (`IS_COMPONENTS_V2`) takes up to 40 components, nested ones included: 50035 (inferred).
+- Components V2 can't have `content`, `embeds`, `poll` or stickers beside them, and an edit can't take the flag off: 50035.
+- A File component shows a file on the message by `attachment://`, never a url: 50035.
+- `waitForMessage` reads the text of Text Displays.
+- Discord's limits on each part answer 50035, worded as Discord does: a select with no options, two components with the same `custom_id`, a label that's too long, a button without a `custom_id`.
+- A custom emoji's id and a premium button's SKU aren't checked. The kit can't tell one Discord would refuse from one the test didn't create.
+- Components without an `id` get one, numbered depth first from 1 (order inferred).
+
+## Limits
+
+Sending, editing, replying and following up over a limit gets 400 with 50035. The per-field error codes are inferred.
+
+- Content: 2,000 characters.
+- Embeds: 10 a message, 6,000 characters in total, and each needs something to show.
+- Embed title: 256 characters.
+- Embed description: 4,096 characters.
+- Embed fields: 25, with a name up to 256 characters and a value up to 1,024.
+- Embed footer: 2,048 characters.
+- Embed author: 256 characters.
+- Buttons: 5 rows of 5, with a label up to 80 characters.
+- `custom_id`: 100 characters.
+- Select options: 25.
+- A member's option value outside `min_value`, `max_value`, `min_length` or `max_length` is refused, as the Discord app does.
+
+## Members
+
+### Moderation
+
+- The bot can get and edit a member (nickname, roles, timeout), kick, ban, unban and look up bans.
+- Each action needs its permission: Manage Nicknames, Manage Roles, Moderate Members, Kick Members or Ban Members. Otherwise 50013.
+- Nobody acts on the server's owner: 50013.
+- The bot only acts on members and roles below its highest role: 50013.
+- Admins can't be timed out: 50013.
+- A timeout lasts up to 28 days.
+- A nickname has up to 32 characters. More is 50035, checked before permissions.
+- The bot's own nickname needs Change Nickname.
+- Unknown member: 10007. Unknown role: 10011. Unknown ban: 10026. These pairings are inferred.
+- A ban's `delete_message_seconds` (0 to 604,800) removes the member's messages from that time across the server, threads included. No message-delete events are sent, and whether Discord sends them isn't documented.
+- A bulk ban needs Ban Members and Manage Server, and takes up to 200 ids.
+- A bulk ban reports who failed: already banned, ranked above the bot, the owner, or the bot itself. If nobody was banned, it's 500000.
+
+### Lists and profiles
+
+- The bot lists members in order of id, with `limit` (1 to 1,000) and `after`.
+- The bot searches members by the start of a username or nickname. Ignoring case is inferred, and docs.discord.food says "contains".
+- The bot can set its own avatar, banner and bio in the server. The bio has up to 300 characters.
+- Member flags are not supported.
+
+### Joining and leaving
+
+- `discord.member(…, { acceptedRules: false })` joins with `pending` true, and can't do anything in the server until `acceptRules()`. That sends `GUILD_MEMBER_UPDATE` with `pending` false. This follows the docs and isn't checked.
+- The bot can leave a server (`DELETE /users/@me/guilds/:id`) or be kicked (`kickBot`). It gets `GUILD_DELETE`, then nothing from that server.
+- Requests about a server the bot left: 50001 (inferred).
+
+## Roles
+
+- The bot creates, edits and deletes roles with Manage Roles, only below its highest role, and only with permissions it holds. Each sends a `GUILD_ROLE_*` event.
+- The role that holds the bot's `permissions` is its own (`guild.roles.botRoleFor(client.user)`). Nobody can give it or take it: 50013.
+- A new role takes position 1, and the others keep theirs (checked nightly).
+- When two roles share a position, the older one ranks higher.
+- `GET` lists every role. The bot can also get one role, and how many members each role has, without @everyone.
+- Moving roles needs Manage Roles. A move renumbers the server's roles from 1, and sends `GUILD_ROLE_UPDATE` for each one that changed.
+- Moving a role above the bot's highest: 400 with 50013 (checked nightly).
+- Members with Manage Roles give, remove, edit and move roles below their own highest.
+- Role icons are not supported.
+
+## Channel overwrites
+
+- Setting an overwrite only allows or denies permissions the bot holds in the server or the category, unless an overwrite on that channel gives it Manage Roles. Otherwise 50013 (checked nightly).
+- Deleting an overwrite sends `CHANNEL_UPDATE`.
+
+## Threads
+
+### Starting and naming
+
+- A thread's name has 1 to 100 characters: 50035.
+- A thread archives after 60, 1,440, 4,320 or 10,080 minutes: 50035.
+- Starting a thread needs Create Public Threads or Create Private Threads. This is inferred for a thread started from a message. The 201 and `THREAD_MEMBER_UPDATE` are checked nightly.
+- A thread started from a message takes the message's id, and the message gets `HAS_THREAD`. A second start is 160004.
+- A thread without a message is private by default, which only a text channel (`GUILD_TEXT`) allows.
+- Renaming a thread to an empty name keeps the name it has.
+- Starting a thread, renaming it, and adding or removing a member leave Discord's own messages in the channel or the thread.
+
+### Members and posting
+
+- The bot can add, remove, get and list thread members, with `THREAD_MEMBERS_UPDATE`.
+- `with_member` is not supported.
+- Posting in a thread needs Send Messages in Threads: 50001.
+- A member can post in a private thread once they're added, by the bot or by a message there that pings them. The ping is inferred when it comes from a member's message or an interaction's answer.
+
+### Editing, locking and archiving
+
+- The bot edits a thread's name, archived, locked and auto-archive settings with Manage Threads, or as its creator.
+- Slowmode needs Manage Threads.
+- Acting on an archived thread: 50083.
+- The bot posting in an archived thread opens it again.
+- Posting in a locked thread without Manage Threads: 50001.
+- A thread's creator can lock it without Manage Threads. Every later change they make is refused: 50001, or 160005 when it's archived too.
+
+### Deleting
+
+- The bot can delete a thread it started while no message is left in it. Otherwise it needs Manage Threads, and Manage Channels isn't enough: 50013 (checked nightly).
+- The notice of a new name counts as a message. A forum post's first message and a private reply don't (the reply is inferred).
+- Deleting a thread sends `THREAD_DELETE`.
+
+### Lists
+
+- The public archive lists public and announcement threads.
+- The private archive lists private threads, and needs Manage Threads too. Without it, 50001 Missing Access (checked nightly).
+- The joined archive lists the private threads the bot is in, by id.
+- Each archive carries the bot's thread members.
+- When an overwrite or a role gives the bot access to a channel, it gets `THREAD_LIST_SYNC` with the channel's active threads it can reach.
+
+## Forums
+
+- `discord.forum(…, tags)` sets the tags, and members' posts take `tags` by name.
+- The bot opens a post with Send Messages, otherwise 50001. Create Public Threads is ignored, as documented.
+- A post needs a first message, which can carry files and stickers. An empty one is 50006.
+- A post can have slowmode and `applied_tags`.
+- A new post takes the forum's default slowmode.
+- A post without a tag, where the forum requires one: 40067.
+- A post has up to 5 of the forum's tags. Otherwise 50035 (inferred).
+- Adding or removing a moderated tag needs Manage Threads: 50001.
+- A post's `message_count` leaves its first message out (checked nightly).
+- A poll or a reply on a post's first message is not supported.
+- A forum has one pinned post: 30047. The limit is inferred.
+- A forum has up to 20 tags, with names of up to 50 characters: 50035. Two tags with the same name: 40061.
+- A tag's emoji must exist: 50035.
+
+## Messages
+
+Most of this is checked nightly.
+
+### Text and embeds
+
+- An embed, a poll or a link Discord would refuse is refused with 50035. Examples are a field without a name or a value, a title over 256 characters, more than 6,000 characters in all, or a link such as `https://example`.
+- An emoji counts for one character.
+- Text loses the spaces around it.
+- A message with nothing in it is 50006, and so is an edit that empties one.
+- A category or a forum takes no message: 50008.
+- Text to speech without Send TTS Messages is sent as plain text.
+
+### Pings
+
+- `mentions`, `mention_roles` and `mention_everyone` are worked out from the text and `allowed_mentions`. An edit that changes the text works them out again.
+- @everyone, @here and a role that isn't mentionable need Mention Everyone. Without it, the message is sent and doesn't ping them.
+- Text in code pings nobody, and neither does a user outside the server.
+- A reply pings the author it answers, unless `replied_user` is false.
+- An interaction's reply pings only users, unless `allowed_mentions` says otherwise, as documented.
+
+### Files and stickers
+
+- Sending a file needs Attach Files, in an edit too: 50013.
+- A message has up to 10 files: 50035.
+- A file has up to 20 MiB: 413 with 40005.
+- The kit serves a file under the name and type Discord gives it.
+- A file uploaded in an edit replaces the ones there, unless the edit's `attachments` list them.
+- A message has up to 3 stickers: 50035.
+- A sticker is the server's own or one of Discord's. Any other is 50081.
+
+### Replies, forwards and nonces
+
+- A reply needs Read Message History: 160002.
+- A reply can't answer a system message: 50035.
+- With `fail_if_not_exists` false, a reply can answer a message that's gone.
+- A forward has nothing else in the message: 160011.
+- A forward needs Read Message History in the channel it comes from: 160009.
+- A poll can't be forwarded: 50035.
+- A forward can't be edited: 160013.
+- A nonce has up to 25 characters, and comes back in the answer and in `MESSAGE_CREATE`.
+- With `enforce_nonce`, reusing a nonce in the same channel within 5 minutes returns the first message and sends nothing.
+
+## Pins
+
+- Pinning and unpinning need Pin Messages, not Manage Messages. Discord split the two on 2026-02-23.
+- They also need Read Message History: 50001.
+- The chat of a voice or stage channel takes no pin: 50019.
+- A pin sends `CHANNEL_PINS_UPDATE`.
+- Pins are listed newest first, 250 at most: 30003.
+
+## Deleting messages
+
+- Bulk delete works in server channels and needs Manage Messages.
+- It takes 2 to 100 ids: 50035. Too few is checked.
+- It skips unknown ids.
+- Messages over two weeks old: 50034.
+- A duplicate id: 50035 (inferred).
+- It sends one `MESSAGE_DELETE_BULK`.
+- In a DM, the bot deletes only its own messages. Another user's is 50003 (inferred).
+
+## Reactions
+
+- An emoji is taken in the forms Discord takes, down to the variation selector: `❤` and `❤️`, but not `👍` with one added. Otherwise 10014.
+- One letter alone (`🇾`) is an emoji. Two that aren't a flag aren't: 10014.
+- Reacting needs Add Reactions, but not Read Message History.
+- Removing another user's reaction, one emoji's or all of them needs Manage Messages. It sends `MESSAGE_REACTION_REMOVE`, `MESSAGE_REACTION_REMOVE_EMOJI` or `MESSAGE_REACTION_REMOVE_ALL`.
+- Listing who reacted needs Read Message History. Without it, 50001 (checked nightly).
+
+## Channels
+
+- Editing a channel needs Manage Channels, and sends `CHANNEL_UPDATE`.
+- The bot can edit the fields below. A forum takes [a few more](/reference/missing/#on-other-requests), and any other field is not supported.
+  - the name, 1 to 100 characters
+  - the topic, up to 1,024 characters, or 4,096 in a forum
+  - `nsfw`
+  - slowmode, 0 to 21,600 seconds
+  - the position, from 0
+  - the category
+  - a voice channel's user limit, up to 99, or 10,000 on a stage
+  - a voice channel's bitrate, 8,000 to 96,000, or up to 64,000 on a stage
+  - a voice channel's region and video quality
+  - overwrites and `lock_permissions`
+- Overwrites also need Manage Roles, and only change permissions the bot holds in the server or the category. `lock_permissions` alone doesn't need Manage Roles.
+- Moving channels needs Manage Channels. Positions are stored as sent.
+- The bot can create a stage or an announcement channel only in a Community server (`discord.guild(name, { community: true })`). Otherwise 50024 for a stage and 50035 for an announcement channel.
+- Members' posts don't wait for slowmode yet.
+- `GET /guilds/:id/channels` lists the channels the bot can view, without threads. A category shows when the bot can view it, or a channel in it (the second part is inferred).
+
+## Servers
+
+- `GET /users/@me/guilds` lists the servers the bot is in. The order, by id, is inferred.
+- The bot gets a server, with approximate counts when asked. The count of members online is always 0.
+- The bot edits a server's name with Manage Server, and `GUILD_UPDATE` is sent. The name has 2 to 100 characters: 50035. [What's missing](/reference/missing/#on-other-requests) lists the other fields it can edit.
+
+### Widget and preview
+
+- The bot reads and changes the widget settings (`enabled`, `channel_id`) with Manage Server. 50013 without it is inferred.
+- The widget starts off (inferred).
+- A widget channel from another server is not supported.
+- `client.fetchGuildWidget()` answers 50004 while the widget is off (403 inferred).
+- The widget lists the voice and stage channels @everyone can view and join. It lists up to 100 online members, with anonymised ids counting from 0, without the bot.
+- A widget with an invite channel is not supported: Discord doesn't document the invite it makes.
+- `client.fetchGuildPreview()` works for a server the bot is in, with member and online counts. Any other server is not supported.
+
+### Templates
+
+- With Manage Server, the bot makes a template, lists, syncs, renames and deletes it.
+- A server has one template. A second is 30031.
+- Anyone can fetch a template by its code. An unknown code is 10057.
+- The template keeps roles and channels under placeholder ids, without members.
+- It shows as out of sync once the server changes. Which fields it compares is inferred.
+
+## The bot's account
+
+- The bot renames itself (2 to 32 characters) and sets or clears its avatar, with `USER_UPDATE`.
+- The bot edits its app's description and icon. The icon becomes its avatar too.
+- A broken picture sent as the icon is 50035. Sent as the avatar, it clears the avatar (checked nightly).
+- Other account and app fields are not supported.
+
+## Invites
+
+- Creating an invite needs Create Invite.
+- `max_uses` goes from 0 to 100, and `max_age` from 0 to 604,800: 50035 (`max_age` is checked nightly).
+- Listing a channel's invites needs Manage Channels.
+- Listing the server's invites needs Manage Server or View Audit Log. The metadata needs Manage Server.
+- The bot gets an invite by its code. An unknown one is 10006.
+- Deleting an invite needs Manage Channels or Manage Server.
+- Without `unique`, the bot's invite to the channel with the same settings is reused (inferred).
+- `INVITE_CREATE` and `INVITE_DELETE` need `GUILD_INVITES` and, according to discord.js, Manage Channels in the channel (inferred).
+- Joining through an invite raises its uses. One that reaches `max_uses` is deleted, with `INVITE_DELETE` (inferred).
+- Invites don't expire.
+
+## Voice
+
+### Members in voice
+
+- @everyone has Connect and Speak, as in a new server (inferred).
+- Members join, move and leave voice channels, with `VOICE_STATE_UPDATE` under `GUILD_VOICE_STATES`. `GUILD_CREATE` carries their voice states and members.
+- A full channel takes only members with Move Members.
+- Voice and stage channels have a chat, where members and the bot write as in a text channel.
+- Moving a member needs Move Members, and Connect in the channel they go to. A null `channel_id` disconnects them.
+- Muting needs Mute Members, and deafening needs Deafen Members.
+- Someone who isn't in voice: 400 with 40032.
+- An unknown channel: 400 with 10003.
+- A text channel: 400 with 50024.
+- A move leaves the first channel before it joins the second.
+- Deleting a voice channel takes everyone out of it.
+- The bot gets a member's voice state. If they aren't in voice, 10065 (inferred).
+
+### Channel status
+
+- A channel's status and start time come in their own events, on request (opcode 43).
+- The status also comes with the channel in `GUILD_CREATE` and `CHANNEL_UPDATE`, but not over REST.
+
+### The bot in voice
+
+- The bot can connect (opcode 4). It gets `VOICE_STATE_UPDATE`, under `GUILD_VOICE_STATES`, so `@discordjs/voice` needs that intent. It also gets `VOICE_SERVER_UPDATE`, which points at a fake voice server.
+- The fake voice server speaks voice gateway v8 over TLS and UDP: Identify, Ready, IP discovery, Select Protocol, Session Description, heartbeats, Speaking and `aead_aes256_gcm_rtpsize` RTP. It decrypts the audio to tell sound from silence.
+- Its TLS certificate is made per run for 127.0.0.1, and trusted only in the test's process. This needs Node 22.15 or later.
+- The bot gets no answer when it joins a full channel without Move Members, a channel it can't see or connect to, or one that isn't a voice channel.
+- Joining the channel it's already in sends `VOICE_STATE_UPDATE` alone.
+- When the bot is moved or disconnected, its voice connection closes: 4014 when others stay in the call, 4022 when it was alone. A move sends a new `VOICE_SERVER_UPDATE`.
+- The bot must offer DAVE, Discord's end-to-end encryption, otherwise 4017 (inferred). The call then runs without it, because the kit doesn't have the MLS group it needs.
+- Resuming a voice connection and other users' audio are not supported, or not sent.
+- A Lavalink bot gets the events it forwards. The Lavalink node itself isn't part of the kit.
+
+## Scheduled events
+
+### By members
+
+- Members create, edit and delete events in a voice channel or at a place. This sends `GUILD_SCHEDULED_EVENT_CREATE`, `_UPDATE` and `_DELETE` with `GUILD_SCHEDULED_EVENTS`. That every bot with the intent gets them is inferred.
+- Creating one needs Create Events. In a voice channel, it also needs View Channel and Connect there.
+- Editing or deleting someone else's needs Manage Events.
+- Only a `SCHEDULED` event can be edited.
+- A place event made by a member ends an hour after it starts. The Discord app's default isn't documented.
+- Members mark an event Interested (`markInterested`, `unmarkInterested`), with `GUILD_SCHEDULED_EVENT_USER_ADD` and `_REMOVE`, `with_user_count` and the list of subscribers. The creator starts subscribed.
+- Events are in the audit log (entries 100 to 102) and in `GUILD_CREATE`'s `guild_scheduled_events`.
+
+### By the bot
+
+- The bot gets one event or the server's events. An unknown one is 10070.
+- The bot creates voice and place events (`GUILD_ONLY`), edits them and deletes them. A place event needs a location and an end.
+- The status goes from `SCHEDULED` to `ACTIVE` to `COMPLETED`, or to `CANCELED`. Other changes are 50035 (inferred).
+- The bot sets and replaces an event's cover (`image`), a PNG, JPEG or WebP data URI. Another type is 50035 (inferred).
+- Stage events, a GIF cover, removing a cover and recurrence are not supported.
+
+## Emojis
+
+- Members add, rename and delete custom emojis, with names of 2 to 32 characters. This sends `GUILD_EMOJIS_UPDATE` with the whole list, under `GUILD_EXPRESSIONS`, which discord.js turns into `emojiCreate`, `emojiUpdate` and `emojiDelete`.
+- Creating one needs Create Expressions. Changing someone else's needs Manage Expressions.
+- A server has 50 emojis and 50 animated ones, as without boosts. The bot gets 30008 past that. A member adding one makes the test throw.
+- An emoji has up to 2 MiB.
+- The bot lists and gets emojis. It sees `user` only with Create or Manage Expressions, as documented.
+- The bot creates emojis from an image data URI (that a GIF is animated is inferred), edits their `name` and `roles`, and deletes them.
+- Emojis are in the audit log (entries 60 to 62).
+- The bot uploads, lists, gets, renames and deletes its app's emojis. Their names are unique: 50035.
+- Going over an app's 2,000 emojis is not supported.
+
+## Stickers
+
+- Members add, rename and delete stickers, with names of 2 to 30 characters. This sends `GUILD_STICKERS_UPDATE` with the whole list, under `GUILD_EXPRESSIONS`, which discord.js turns into its sticker events.
+- Creating one needs Create Expressions. Changing someone else's needs Manage Expressions.
+- A server has 5 stickers, as without boosts. The bot gets 30039 past that. A member adding one makes the test throw.
+- The bot lists and gets stickers. It sees `user` only with Create or Manage Expressions, as documented.
+- The bot uploads stickers (a PNG or GIF file, with tags of 1 to 200 characters), edits their name, description and tags, and deletes them.
+- `client.fetchSticker(id)` gets a sticker from any server the bot is in, without `user`. An unknown id is 10060. One of Discord's own stickers is not supported.
+- Stickers are in the audit log (entries 90 to 92).
+- Lottie stickers and stickers over 500 KiB are not supported.
+
+## Soundboard
+
+- The bot uploads, lists, gets, edits and deletes the server's sounds. It can edit the `name`, the `volume` and the emoji.
+- Uploading needs Create Expressions, and an audio data URI. Changing someone else's sound needs Manage Expressions.
+- A sound's name has 2 to 32 characters. Its volume goes from 0 to 1, and is 1 by default.
+- That bad fields answer 50035 is inferred, not checked.
+- A server has 8 sounds, as without boosts. More is 30045.
+- An unknown sound: 10097.
+- Changes send `GUILD_SOUNDBOARD_SOUND_CREATE`, `_UPDATE` and `_DELETE` with `GUILD_EXPRESSIONS`.
+- Sounds are in the audit log (entries 130 to 132) and in `GUILD_CREATE`'s `soundboard_sounds`.
+- Opcode 31 (`client.guilds.fetchSoundboardSounds`) answers with `SOUNDBOARD_SOUNDS` for each server.
+- That `GUILD_CREATE` and `SOUNDBOARD_SOUNDS` leave `user` out is inferred, not checked.
+- The bot plays one of the server's sounds in the voice channel it's connected to, with Speak and Use Soundboard (204). It gets `VOICE_CHANNEL_EFFECT_SEND` with `GUILD_VOICE_STATES`. Hearing its own effect is inferred.
+- These are not supported: a sound over 512 KiB, an emoji the server doesn't have, the default sounds, another server's sound, and playing while not connected, muted or deafened.
+- The 5.2-second limit isn't checked.
+
+## Prune
+
+- Pruning (`GET` and `POST` `/guilds/:id/prune`) needs Manage Server and Kick Members.
+- `days` goes from 1 to 30, and is 7 by default. 50035 outside that is inferred, not checked.
+- It counts members unseen for `days` who have no roles, or only roles in `include_roles`.
+- Who counts as unseen is inferred, not checked: members made with `discord.member(…, { inactiveDays })`. Everyone else was seen just now.
+- A prune sends `GUILD_MEMBER_REMOVE` for each member.
+- `pruned` is null when `compute_prune_count` is false.
+- One `MEMBER_PRUNE` entry in the audit log is inferred, not checked.
+- A role at or above the bot's in `include_roles` is not supported.
+- `PRUNE_REQUIRES_ADMIN` isn't followed.
+
+## Stages
+
+- A moderator has Manage Channels, Mute Members and Move Members. They start and end a stage made with `discord.stageChannel`, with a topic of 1 to 120 characters.
+- This sends `STAGE_INSTANCE_CREATE` and `_DELETE` under `GUILDS`. Stages are in the audit log (entries 83 and 85) and in `GUILD_CREATE`'s `stage_instances`.
+- `GET /stage-instances/:channel` answers 10067 when the stage isn't live.
+- The bot opens, renames (`STAGE_INSTANCE_UPDATE`) and ends a stage it moderates.
+- Members join a stage with `joinVoice`. They join unsuppressed, which is unchecked.
+- With Mute Members, the bot brings a member up to speak or back to the audience, with `VOICE_STATE_UPDATE`. Bringing them up stamps their raised hand, as documented.
+- The bot raises its own hand with Request to Speak. Lowering it, or going back to the audience, needs nothing.
+- 10065 for someone not in voice, and 50013, are inferred, not checked.
+- Linking a scheduled event, the start notification and a second stage in one channel are not supported.
+- Stages don't close on their own.
+
+## Outages
+
+- `discord.startOutage(guild)` sends `GUILD_DELETE` with `unavailable: true`, then nothing from that server. `endOutage` sends `GUILD_CREATE`. In discord.js these are `guildUnavailable` and `guildAvailable`.
+- A bot that connects during an outage gets `GUILD_DELETE` instead of `GUILD_CREATE`.
+- REST keeps answering (inferred, not checked).
+
+## AutoMod
+
+### Rules
+
+- The bot lists, gets, creates, edits and deletes rules with Manage Server: 50013. A `TIMEOUT` action also needs Moderate Members.
+- These answer 50035: a rule without 1 to 5 actions, a regex with look-around or a backreference, a mention limit over 50, a second rule of a kind that allows one, and a field over its limit.
+- `SPAM` and `KEYWORD_PRESET` rules are kept and listed, but never block anything. Discord doesn't publish its word lists.
+- Rule changes send `AUTO_MODERATION_RULE_*`, with audit log entries 140 to 142, only to a bot with Manage Server.
+- `MEMBER_PROFILE` rules, `BLOCK_MEMBER_INTERACTION` and a regex JavaScript can't compile are not supported.
+
+### What they block
+
+- `KEYWORD` and `MENTION_SPAM` rules check what members post, except for exempt roles and channels. That nobody else is exempt is inferred.
+- Keywords match as `cat*`, `*dog`, `*ana*` or whole words, ignoring case. `allow_list` works.
+- `regex_patterns` run as JavaScript RegExps. That they mostly agree with Discord's Rust ones is inferred.
+- `BLOCK_MESSAGE` makes the post throw `AutoMod blocked …`, and creates no message.
+- `SEND_ALERT_MESSAGE` posts an `AUTO_MODERATION_ACTION` message with an `auto_moderation_message` embed.
+- `TIMEOUT` times the member out.
+- Each action sends `AUTO_MODERATION_ACTION_EXECUTION`, with an audit log entry (143 to 145), only to a bot with Manage Server. The content needs `MESSAGE_CONTENT`.
+- Edited messages aren't checked.
+
+## Polls
+
+- Sending a poll in a server channel needs Send Polls.
+- A poll has a question of up to 300 characters, 1 to 10 answers of up to 55, and lasts 1 to 768 hours, 24 by default. Otherwise 50035.
+- A poll can't be beside Components V2: 50035.
+- Answer ids count from 1.
+- Members vote by the answer's text, for one answer unless `allow_multiselect` is on.
+- Each vote sends `MESSAGE_POLL_VOTE_ADD` or `_REMOVE`, one per answer, with `GUILD_MESSAGE_POLLS` or `DIRECT_MESSAGE_POLLS`.
+- A second vote before `unvote` throws. This is the Discord app's rule, inferred.
+- The bot can end its own poll. That finalizes the results, sends `MESSAGE_UPDATE`, and posts a `POLL_RESULT` message with a `poll_result` embed. That the victor fields are left out on a tie is inferred.
+- Ending a message without a poll: 520006.
+- Ending a poll that has ended: 520001 (inferred).
+- The bot lists who voted for an answer, with `after` and `limit`.
+- Polls don't end on their own as time passes.
+- The bot can edit a poll message's content and components, and the poll stays (checked nightly).
+- Sending a new `poll` in an edit, and ending someone else's poll, are not supported.
+
+## Typing
+
+- When a member starts typing, the bot gets `TYPING_START` with the member, under `GUILD_MESSAGE_TYPING`, or `DIRECT_MESSAGE_TYPING` in DMs.
+- The bot's `sendTyping` answers 204 and sends `TYPING_START` too, as documented.
+- No permission is documented. The kit assumes the bot must see the channel.
+- Typing where the bot can't send messages: 50001 Missing Access (checked nightly).
+
+## Command permissions
+
+- An admin's overrides (`setCommandPermissions`) send `APPLICATION_COMMAND_PERMISSIONS_UPDATE`.
+- The bot lists the server's overrides or gets one command's. A command without any is 10066 (inferred).
+- Deleting a command drops its overrides.
+- An override for a member decides whether they can run the command, whatever `default_member_permissions` says.
+- Overrides for a role, @everyone, a channel or the whole app aren't enforced. Discord documents which one wins only as a flowchart image.
+- Editing overrides as the bot is not supported: it needs a Bearer token.
+
+## Webhooks
+
+### Managing
+
+- The bot creates, lists, gets, renames and deletes webhooks with Manage Webhooks, with or without the token. This sends `WEBHOOKS_UPDATE` with `GUILD_WEBHOOKS`.
+- A webhook's name has 1 to 80 characters, without "clyde" or "discord": 50035.
+- A webhook has its own picture.
+- Moving a webhook to another channel needs Manage Webhooks in both (inferred).
+- Build a `WebhookClient` from the webhook's `id` and `token`, with `discord.clientOptions` as its options. `new WebhookClient({ url })` refuses `webhook.url`, because it starts with the kit's own address.
+
+### Posting
+
+- The message's author is the webhook (or `username`), and it has `webhook_id`.
+- With `wait=true` or a file, the answer is the message. Otherwise it's 204.
+- An empty message: 50006.
+- A webhook can send files without Attach Files.
+- It pings @everyone if whoever made the webhook could.
+- A nonce, a reply and stickers are ignored, as on Discord.
+- The bot gets, edits and deletes a message the webhook sent. Any other is 10008.
+- A webhook posts in its channel's threads by `thread_id`. It opens an archived one again, and can post in a locked one. Another channel's thread is 10003.
+- In a forum, it starts a post with `thread_name` and `applied_tags`. Naming neither a thread nor a post is 220001, and naming both is 220002.
+
+### Following an announcement channel
+
+- Following one makes a webhook in the channel that follows, which needs Manage Webhooks there.
+- Publishing a post needs Send Messages and Read Message History, otherwise 50001. Someone else's post also needs Manage Messages.
+- A published post is flagged `CROSSPOSTED`, and copied to each follower with `IS_CROSSPOST`.
+- Publishing a post twice: 40033. Publishing outside an announcement channel: 50024. These pairings are inferred.
+
+## Audit log
+
+- These are logged, whether the bot or a moderator (`kick`, `ban`, `giveRole`, `editRole`, `moveRole`) does them:
+  - kicks, bans and unbans
+  - member updates: nickname, timeout, mute and deafen
+  - a member's role changes (`$add` and `$remove`)
+  - role edits and moves
+  - deleting someone else's message, and bulk deletes
+- An entry carries the `X-Audit-Log-Reason`.
+- Reading the log needs View Audit Log. It takes `user_id`, `action_type`, `before`, `after` and `limit`.
+- Entries come newest first, or oldest first with `after`.
+- `GUILD_AUDIT_LOG_ENTRY_CREATE` goes to a bot with View Audit Log and `GUILD_MODERATION`.
+- Merging entries, voice moves and every action type not named on this page aren't logged yet.
+
+## Gateway
+
+- `GET /gateway` answers the URL.
+- A bad token on identify or resume: 4004.
+- A payload that can't be read: 4002.
+- Opcode 8 (`members.fetch()`) answers with `GUILD_MEMBERS_CHUNK`. The full member list needs `GUILD_MEMBERS`.
+- Opcode 3 (the bot's own `setPresence`) is accepted and dropped (inferred).
+- For opcode 31, see [Soundboard](#soundboard). Any other opcode the kit doesn't answer is not supported.
+- When the connection drops, discord.js resumes, and the events it missed are sent again.
+- A server and its events go to shard `(guild_id >> 22) % num_shards`, and the rest to shard 0.
+- A shard id outside 0 to `num_shards - 1`: 4010. Which ids Discord refuses is inferred.
+- A request on the gateway about a server that another shard has is not supported.
+- `max_concurrency` is 1,000, so shards connect at once. Discord gives a small bot 1.
 
 ## Known differences from Discord
 
-an invite still works after its `maxAge`; callback `flags` aren't filtered to the five allowed ones; command `version` changes on every PUT; registered commands lack `nsfw`, `contexts`, `integration_types` defaults; no `X-RateLimit-*` headers outside 429s; READY lacks `session_type`; RESUME ignores `seq`; identify doesn't check 4003/4005/4013; component replies get message type 20 (unchecked); a category takes more than 50 channels and a server more than 500.
-
-- Gateway `zlib-stream` and ETF. discord.js asks for zlib-stream when `zlib-sync` is installed. The kit fails the request and closes with 4000, but discord.js resumes on 4000, so the bot reconnects in a loop until the test times out; the unmodelled-request check at teardown names the cause.
+- An invite still works after its `maxAge`.
+- Callback `flags` aren't filtered to the five allowed ones.
+- A command's `version` changes on every `PUT`.
+- Registered commands lack the defaults for `nsfw`, `contexts` and `integration_types`.
+- There are no `X-RateLimit-*` headers outside 429s.
+- `READY` lacks `session_type`.
+- `RESUME` ignores `seq`.
+- Identify doesn't check 4003, 4005 or 4013.
+- Component replies get message type 20 (unchecked).
+- A category takes more than 50 channels, and a server more than 500.
+- Compression with `zstd-stream`, and ETF, don't work (`zlib-stream` does). The kit closes the connection with 4000, but discord.js resumes on 4000, so the bot reconnects in a loop until the test times out. The `unhandled requests` error names the cause.

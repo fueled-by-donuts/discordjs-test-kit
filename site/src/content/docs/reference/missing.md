@@ -58,7 +58,7 @@ Any field that isn't listed fails the test.
 | Create a scheduled event  | All but `recurrence_rule`                                                                                                                                                                                                                                                                                                      |
 | Edit a scheduled event    | `name`, `description`, `status`, `scheduled_start_time`, `scheduled_end_time`, `entity_metadata`, `privacy_level`, `image`                                                                                                                                                                                                     |
 
-Some values aren't covered either, such as a stage's scheduled event. [Discord rules the kit enforces](/reference/discord-rules/) names them by area, as unmodelled requests.
+Some values aren't covered either, such as a stage's scheduled event. [Discord rules the kit enforces](/reference/discord-rules/) names them by area, as "not supported".
 
 ## Every route and event
 
