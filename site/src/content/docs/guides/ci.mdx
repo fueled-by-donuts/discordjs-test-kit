@@ -1,0 +1,34 @@
+---
+title: Run tests in CI
+description: A GitHub Actions workflow that runs the bot's tests on every push and pull request, with no Discord token.
+sidebar:
+  order: 5
+---
+
+The tests run in CI as they do on your machine. They never connect to Discord, so there's no bot token to store and no test server to set up.
+
+```yaml title=".github/workflows/test.yml"
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run
+```
+
+- GitHub doesn't give secrets to a pull request from a fork. These tests need none, so they run there too.
+- If your bot stops when `DISCORD_TOKEN` is missing, set it to any text in the workflow. `discord.start` logs the bot in with a token of its own. A bot that logs itself in has to use `discord.token`.
+- A test that fails prints [what happened in it](/concepts/failed-tests/#what-happened), so the log of the run shows what the bot did.
+- Each test has its own fake Discord on its own port, so test files can run at the same time.
