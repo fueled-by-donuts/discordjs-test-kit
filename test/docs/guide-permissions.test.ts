@@ -50,18 +50,22 @@ function createBot(clientOptions = {}) {
   client.on(Events.InteractionCreate, async (interaction) => {
     if (!interaction.isChatInputCommand() || !interaction.inCachedGuild())
       return;
+    // Discord gives a bot 3 seconds to answer, so defer before asking it for anything.
+    await interaction.deferReply();
     try {
       if (interaction.commandName === "announce") {
         const channel = interaction.options.getChannel("channel", true, [
           ChannelType.GuildText,
         ]);
         await channel.send(interaction.options.getString("text", true));
-        await interaction.reply(`Posted in #${channel.name}.`);
+        await interaction.editReply(`Posted in #${channel.name}.`);
       } else {
         const member = interaction.options.getMember("member");
         const role = interaction.options.getRole("role", true);
         await member?.roles.add(role);
-        await interaction.reply(`${member?.displayName} is now ${role.name}.`);
+        await interaction.editReply(
+          `${member?.displayName} is now ${role.name}.`,
+        );
       }
     } catch (error) {
       if (
@@ -69,7 +73,7 @@ function createBot(clientOptions = {}) {
         error.code !== RESTJSONErrorCodes.MissingPermissions
       )
         throw error;
-      await interaction.reply("I'm missing a permission for that.");
+      await interaction.editReply("I'm missing a permission for that.");
     }
   });
   return client;

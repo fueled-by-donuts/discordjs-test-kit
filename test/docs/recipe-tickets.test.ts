@@ -43,6 +43,8 @@ function createBot(clientOptions = {}) {
       return;
     }
     if (interaction.isButton() && interaction.customId === "open-ticket") {
+      // Discord gives a bot 3 seconds to answer, so defer before asking it for anything.
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const channel = interaction.channel as TextChannel;
       const thread = await channel.threads.create({
         name: `ticket-${interaction.user.username}`,
@@ -52,10 +54,7 @@ function createBot(clientOptions = {}) {
       await thread.send(
         `Hi ${interaction.user.username}, tell us what's wrong.`,
       );
-      await interaction.reply({
-        content: `Opened ${thread}.`,
-        flags: MessageFlags.Ephemeral,
-      });
+      await interaction.editReply(`Opened ${thread}.`);
     }
   });
   return client;

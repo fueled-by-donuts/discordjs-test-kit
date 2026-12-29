@@ -45,13 +45,12 @@ function createBot(clientOptions = {}) {
       const name = interaction.customId.slice("role:".length);
       const role = interaction.guild.roles.cache.find((r) => r.name === name);
       if (!role) return;
+      // Discord gives a bot 3 seconds to answer, so defer before asking it for anything.
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const has = interaction.member.roles.cache.has(role.id);
       if (has) await interaction.member.roles.remove(role);
       else await interaction.member.roles.add(role);
-      await interaction.reply({
-        content: has ? `Removed ${name}.` : `Added ${name}.`,
-        flags: MessageFlags.Ephemeral,
-      });
+      await interaction.editReply(has ? `Removed ${name}.` : `Added ${name}.`);
     }
   });
   return client;

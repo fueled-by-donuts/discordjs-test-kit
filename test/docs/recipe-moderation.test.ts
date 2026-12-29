@@ -34,16 +34,15 @@ function createBot(clientOptions = {}) {
       return;
     const member = interaction.options.getMember("member");
     const minutes = interaction.options.getInteger("minutes", true);
+    // Discord gives a bot 3 seconds to answer, so defer before asking it for anything.
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
       await member?.timeout(minutes * 60_000);
-      await interaction.reply(
+      await interaction.editReply(
         `Timed out ${member?.displayName} for ${minutes} minutes.`,
       );
     } catch {
-      await interaction.reply({
-        content: "I can't time out that member.",
-        flags: MessageFlags.Ephemeral,
-      });
+      await interaction.editReply("I can't time out that member.");
     }
   });
   return client;
