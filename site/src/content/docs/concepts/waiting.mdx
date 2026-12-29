@@ -7,7 +7,7 @@ sidebar:
 
 import Sample from "../../../components/Sample.astro";
 
-The bot runs on its own timeline. Every method that waits for it starts with `waitFor`, and none of them sleeps.
+Your bot takes a moment to answer. These calls wait for it, so your test never needs a fixed delay:
 
 | To…                              | Use                                                |
 | -------------------------------- | -------------------------------------------------- |
@@ -21,44 +21,57 @@ The bot runs on its own timeline. Every method that waits for it starts with `wa
 
 ## `waitForMessage` and `waitForDM`
 
-Waits up to 2 seconds for a message the bot created or edited **since the latest action** whose text contains the string or matches the RegExp. The text is the content plus each embed's title, description, fields and footer. `waitForMessage` looks in a channel or thread, `waitForDM` in a member's DMs with the bot. On timeout it fails and shows the last three messages there.
+`waitForMessage` waits for the bot to send or edit a message that contains your text or matches your RegExp. It looks in one channel or thread. `waitForDM` does the same in a member's DMs with the bot.
 
-`waitForMessage` also finds a reply that only one member can see. `discord.messages(channel)` doesn't list those: it's what everyone in the channel sees, so an empty list means nobody saw a post.
+- They wait up to 2 seconds. If nothing matches, the test fails and shows the last three messages there.
+- They only look at what the bot wrote **since the latest action** in your test.
+- They search the message's text, and the title, description, fields and footer of its embeds.
+- They ignore what members write, so Alice's own `!ping` never matches `/ping/`.
 
-Only the bot's messages count, so a member's own `!ping` never satisfies `waitForMessage(channel, /ping/)`.
+`waitForMessage` also finds private replies. `discord.messages(channel)` doesn't list those, because it holds what everyone in the channel sees.
 
 ## `waitForIdle`
 
-Resolves once the bot has no request open to Discord and nothing new has reached it for 100ms. Use it before asserting the bot sent exactly one reply, or none.
+Waits until the bot has gone quiet: it has no request open, and nothing new has reached it for 100ms. Use it before you check that the bot sent exactly one reply, or none.
 
-A bot that works for longer than 100ms before its first request looks done. Wait on `waitForMessage` for what it should send instead.
+If your bot works for more than 100ms before its first request, it looks idle too early. Use `waitForMessage` for the message you expect instead.
 
 ## Before a click or a pick
 
-`click` and `select` first wait until the bot has been quiet for 100ms: no request to Discord open, nothing new sent to it. A member reads a message before using it, and a bot often fetches its reply and starts listening for the buttons just after sending it.
+Many bots send a message first and start listening for its buttons just after. So `click` and `select` wait until the bot has been quiet for 100ms.
 
-That wait adds up: 40 clicks spend 4 seconds in it. Change it for the whole test with `createDiscord({ quietTimeMs: 20 })`; 0 still waits for every open request.
+40 clicks spend 4 seconds waiting. To go faster, lower the wait for the whole test: `createDiscord({ quietTimeMs: 20 })`. Even at 0, the kit waits for the bot's open requests.
 
-Lower it only when the bot does nothing between sending a message and listening for its buttons. The kit can't see the bot's database queries or timers, so that work has to fit in the wait. If it doesn't, the click lands before the bot listens, and the test fails with "The application did not respond" although the bot works on Discord.
+Don't lower it if your bot does something else before it listens, such as a database query. The kit can't see that work. A click that arrives too early fails with "The application did not respond", although the bot works on Discord.
 
 ## Threads, channels, roles and sound
 
-`waitForThread(channel, name)` waits for a thread the bot starts in `channel`, by name. `waitForThreadFrom(message)` waits for the thread the bot starts from `message`, whatever it names it. `waitForTextChannel(server, name)` waits for a text channel in the server, by name, such as a ticket channel the bot opens, and `waitForRole(server, name)` for a role. `waitForSound(channel)` waits for the bot to play sound in a voice or stage channel. Each gives up after 2 seconds.
+Each of these waits up to 2 seconds:
+
+- `waitForThread(channel, name)`: a thread the bot starts in a channel.
+- `waitForThreadFrom(message)`: the thread the bot starts from a message, whatever its name.
+- `waitForTextChannel(server, name)`: a text channel, such as one the bot opens for a ticket.
+- `waitForRole(server, name)`: a role.
+- `waitForSound(channel)`: the bot playing sound in a voice or stage channel.
 
 ## Skipping time
 
-`await discord.skipTime(ms)` moves the bot's clock forward, so a cooldown, a reminder or a daily job takes no real time to test. The bot changes nothing.
+`await discord.skipTime(ms)` moves the bot's clock forward, so you can test a cooldown, a reminder or a daily job without waiting for it. Your bot needs no change.
 
 <Sample name="skip-time" />
 
-- `Date` moves, and stays moved until the test ends. New messages and accounts are dated by it, and a member's timeout ends.
+- `Date` moves, and stays moved until the test ends. New messages and accounts get the new date, and a member's timeout can run out.
 - The bot's timers fire in the order they were due: `setTimeout`, `setInterval`, `node:timers/promises`, and schedulers such as node-cron. Collectors end with `time` or `idle`.
-- What one timer sends to Discord lands before the next one fires. A bot that queries a database first gets up to 100ms for it.
+- What one timer sends reaches Discord before the next one fires. If the bot queries a database first, it gets up to 100ms for that.
 - After 15 minutes the bot can't edit its reply to a command or click, as on Discord. A menu that lives longer than that has to edit its message another way, such as `message.edit`.
 
-One skip fires 100,000 timers at most, then throws: about a day of a loop that runs every second. Call `skipTime` several times for more. node-cron 3 is such a loop, whatever its jobs, and a day of it takes a few seconds to skip; node-cron 4, croner, cron and node-schedule skip a week in one call. The clock belongs to the whole process, so don't skip time in `test.concurrent`.
+One call fires up to 100,000 timers, then throws. That's about a day of a timer that runs every second. For more, call `skipTime` several times.
 
-These keep real time:
+node-cron 3 runs such a timer whatever its jobs are, and a day of it takes a few seconds to skip. With node-cron 4, croner, cron or node-schedule, you can skip a week in one call.
+
+Don't skip time in `test.concurrent`: all the tests in the process share one clock.
+
+These don't move:
 
 - timers of database and cache drivers, HTTP clients, queues such as BullMQ, and discord.js itself, so no connection times out because of a skip
 - timers set before the test file imports the kit, or by an earlier test
