@@ -29,7 +29,24 @@ Put one of these bugs in the bot, and the test above tells you what's wrong:
 
 A [unit test with a mocked interaction](https://github.com/fueled-by-donuts/discordjs-test-kit/blob/main/examples/challenge/challenge.fakes.test.ts) misses all three. It calls your function directly, so it never finds out whether Discord would.
 
-The kit also refuses what Discord refuses, such as a message the bot has no permission to send. If your bot uses a part of Discord the kit doesn't support, [the test fails and tells you which](/concepts/unmodelled-requests/).
+The kit also answers what Discord answers when the bot gets something wrong:
+
+| Your bot                                                 | What happens in the test                                                            |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| lacks a permission for what it does                      | `50013 Missing Permissions`                                                         |
+| answers a command twice                                  | discord.js throws `The reply to this interaction has already been sent or deferred` |
+| answers after 3 seconds                                  | The member sees "The application did not respond", and the test fails               |
+| sends a message over 2,000 characters                    | `50035 Invalid Form Body`, with the field and its limit                             |
+| reads messages without the Message Content intent        | `message.content` is empty, so it never sees `!ping`                                |
+| crashes, even if it caught the `TypeError` and logged it | [The test fails](/concepts/failed-tests/) and shows the line that threw             |
+
+If your bot uses a part of Discord the kit doesn't support, [the test fails and tells you which](/concepts/unmodelled-requests/).
+
+## What else it does
+
+- **[Skips time](/concepts/waiting/#skipping-time).** `discord.skipTime(60_000)` fires the bot's timers at once, so you can test a cooldown or a daily job without waiting.
+- **[Shows what happened](/concepts/failed-tests/#what-happened).** A failed test prints what members did, what the bot sent and how Discord answered, in order.
+- **[Checks permissions](/check-permissions/).** One command runs your tests without each of the bot's permissions, and reports where it crashes or leaves a member without an answer.
 
 ## Checked against real Discord
 
