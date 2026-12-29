@@ -17,7 +17,7 @@ alice.dm({ content: "help" });
 
 - **You get the reply the member sees.** `runCommand`, `click` and `select` wait for the bot, then return its answer. After 3 seconds without one, they fail with the words Discord shows: "The application did not respond".
 - **Messages stay up to date.** When the bot edits a message, the variable you already have shows the edit. When it answers with a new message, use the one `click` or `select` returns.
-- **You pick buttons and options by their label.** If no label matches, or several do, the test fails and lists what's there.
+- **You pick buttons and options by their label.** If no label matches, or several do, the test fails and lists what's there. For buttons that look the same, use the position: `alice.click(board, { row: 2, column: 3 })`.
 - **Private replies stay private.** Another member can't click a button on one.
 - **Commands check permissions.** If a command is for moderators, only a member with the right permission can run it.
 - **Pings work as on Discord.** @everyone in a member's message pings only if they have Mention Everyone.

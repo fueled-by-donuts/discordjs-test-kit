@@ -157,6 +157,8 @@ const carolsMessage = carol.post(otherChannel, { content: "x" });
 // @ts-expect-error
 void alice.click(carolsMessage, "Accept");
 // @ts-expect-error
+void alice.click(carolsMessage, { row: 1, column: 1 });
+// @ts-expect-error
 alice.react(carolsMessage, "✅");
 // @ts-expect-error
 void alice.runMessageCommand(challengesChannel, "Report", carolsMessage);

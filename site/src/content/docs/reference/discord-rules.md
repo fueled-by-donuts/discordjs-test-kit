@@ -71,6 +71,7 @@ Checked nightly, except for what members do.
 ## Components
 
 - Members press a button and pick an option by its label. It fails when no label matches, when several do, when the component is disabled, or when the button is a link.
+- Members can also press a button by its row and column, counted from 1. A select menu takes a row too.
 - Only the member who ran the command can use the components of an ephemeral message.
 - User, role, mentionable and channel selects take members of the server, roles, and channels the member can view that fit the select's `channel_types`. What the picker offers is inferred.
 - `resolved` is filled in as discord.js reads it.

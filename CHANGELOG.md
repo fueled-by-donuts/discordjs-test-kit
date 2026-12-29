@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `alice.click(board, { row: 2, column: 3 })` presses a button by where it is, counted from 1, for a game's board or any message whose buttons look the same. If there's no button there, the error lists the rows.
+
 ### Fixed
 
 - A command registered to one server says so: `interaction.commandGuildId` is that server's id. It was always null.

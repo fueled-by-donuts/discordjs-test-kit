@@ -1357,9 +1357,9 @@ export class DiscordMock {
         target: APIUser | APIMessage,
         name: string,
       ) => this.userRunsContextMenu(user, channel, target, name),
-      /** Presses the button labelled `label` (or showing that emoji, when it has no label). */
-      clickButton: (message: APIMessage, label: string | RegExp) =>
-        this.userClicksButton(user, message, label),
+      /** Presses the button labelled `button` (or showing that emoji, when it has no label), or the one at that position. */
+      clickButton: (message: APIMessage, button: string | RegExp | Position) =>
+        this.userClicksButton(user, message, button),
       /** Fills the form the bot opened in answer to `run`, by field label, and submits it. */
       submitForm: (run: InteractionRun, values: Record<string, FormValue>) =>
         this.userSubmitsForm(user, run, values),
@@ -2001,26 +2001,19 @@ export class DiscordMock {
       );
   }
 
-  // A user finds a button by what it shows: its label, or its emoji when it has none. A link
-  // button has no custom_id (docs.discord.food/resources/components#button-object): it opens a
-  // URL in the client and sends the bot nothing.
+  // A user finds a button by what it shows (its label, or its emoji when it has none) or by where
+  // it is. A link button has no custom_id (docs.discord.food/resources/components#button-object):
+  // it opens a URL in the client and sends the bot nothing.
   private userClicksButton(
     user: APIUser,
     message: APIMessage,
-    label: string | RegExp,
+    which: string | RegExp | Position,
   ) {
     this.requireVisibleTo(user, message);
-    const buttons = componentsIn(message).filter(
-      (c) => c.type === ComponentType.Button,
-    );
-    const found = buttons.filter((b) => matches(buttonLabel(b), label));
-    if (found.length !== 1)
-      throw new Error(
-        found.length
-          ? `discordjs-test-kit: ${quote(label)} matches ${found.length} buttons on ${shown(message)}: ${found.map(buttonLabel).join(", ")}`
-          : `discordjs-test-kit: ${user.username} can't click ${quote(label)}: ${shown(message)} has ${buttons.length ? `buttons ${buttons.map(buttonLabel).join(", ")}` : "no buttons"}`,
-      );
-    const button = found[0]!;
+    const button =
+      typeof which === "string" || which instanceof RegExp
+        ? buttonLabelled(user, message, which)
+        : buttonAt(user, message, which);
     if (button.disabled)
       throw new Error(
         `discordjs-test-kit: button ${buttonLabel(button)} on ${shown(message)} is disabled`,
@@ -4395,6 +4388,56 @@ export function componentsIn(
   };
   for (const component of message.components ?? []) walk(component);
   return found;
+}
+
+/** Where a button is on a message: its row, and its place in that row, both counted from 1. */
+export interface Position {
+  row: number;
+  column: number;
+}
+
+function buttonLabelled(
+  user: APIUser,
+  message: APIMessage,
+  label: string | RegExp,
+) {
+  const buttons = componentsIn(message).filter(
+    (c) => c.type === ComponentType.Button,
+  );
+  const found = buttons.filter((b) => matches(buttonLabel(b), label));
+  if (found.length !== 1)
+    throw new Error(
+      found.length
+        ? `discordjs-test-kit: ${quote(label)} matches ${found.length} buttons on ${shown(message)}: ${found.map(buttonLabel).join(", ")}. To press one of them, say where it is: { row: 1, column: 2 }`
+        : `discordjs-test-kit: ${user.username} can't click ${quote(label)}: ${shown(message)} has ${buttons.length ? `buttons ${buttons.map(buttonLabel).join(", ")}` : "no buttons"}`,
+    );
+  return found[0]!;
+}
+
+// A select fills a row of its own, so it counts as one: the member sees it between the buttons.
+function buttonAt(
+  user: APIUser,
+  message: APIMessage,
+  { row, column }: Position,
+) {
+  const rows = componentsIn(message).filter(
+    (c) => c.type === ComponentType.ActionRow,
+  );
+  const button = rows[row - 1]?.components[column - 1];
+  if (button?.type === ComponentType.Button) return button;
+  const listed = rows.map(
+    ({ components }, i) =>
+      `\n  row ${i + 1}: ${components.map((c) => (c.type === ComponentType.Button ? visibleLabel(c) : "(a select menu)")).join(", ")}`,
+  );
+  throw new Error(
+    `discordjs-test-kit: ${user.username} can't click row ${row}, column ${column}: ${shown(message)} has no button there. ${rows.length ? `Counted from 1, it has:${listed.join("")}` : "It has no rows of buttons"}`,
+  );
+}
+
+/** Bots label a board's blank tiles with a zero-width space, which would print as nothing. */
+function visibleLabel(button: APIButtonComponent): string {
+  const label = buttonLabel(button);
+  return /^[\s\p{Cf}]*$/u.test(label) ? "(blank)" : label;
 }
 
 export function buttonLabel(button: APIButtonComponent): string {
