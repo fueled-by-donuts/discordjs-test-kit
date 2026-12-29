@@ -34,6 +34,8 @@ Your bot takes a moment to answer. These calls wait for it, so your test never n
 
 Waits until the bot has gone quiet: it has no request open, and nothing new has reached it for 100ms. Use it before you check that the bot sent exactly one reply, or none.
 
+A bot that's waiting for a rate limit to end isn't quiet: `waitForIdle` waits with it, up to 10 seconds. The `waitFor` methods get that much longer too.
+
 If your bot works for more than 100ms before its first request, it looks idle too early. Use `waitForMessage` for the message you expect instead.
 
 ## Before a click or a pick

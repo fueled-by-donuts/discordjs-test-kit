@@ -318,7 +318,7 @@ export class InteractionRun extends EventEmitter<{ change: [] }> {
   /**
    * Resolves when `predicate` holds. Once the bot has sent no request and received no dispatch for
    * `quietMs`, rejects ("fail") or resolves all the same ("settle"), rather than after a fixed time.
-   * To fail, the quiet spell starts once a 429's Retry-After is over: @discordjs/rest sleeps until then.
+   * The quiet spell starts once a 429's Retry-After is over: @discordjs/rest sleeps until then.
    * A bot that never goes quiet (a polling loop) fails after `MAX_BUSY_WAIT_MS`, naming its latest
    * requests, instead of holding the test until the runner's own timeout.
    */
@@ -331,7 +331,17 @@ export class InteractionRun extends EventEmitter<{ change: [] }> {
     return new Promise((resolve, reject) => {
       let timer: ReturnType<typeof runnable.setTimeout> | undefined;
       // Wall time: this bounds how long a test runs, whatever the machine's load.
-      const busy = wall.setTimeout(() => {
+      const { sleptBeforeMs } = this.mock.rest;
+      let allowedMs = MAX_BUSY_WAIT_MS;
+      const giveUp = () => {
+        // The time discord.js slept through a 429 is Discord's, not the bot's.
+        const grantedMs =
+          MAX_BUSY_WAIT_MS + this.mock.rest.sleptMs - sleptBeforeMs - allowedMs;
+        if (grantedMs > 0) {
+          allowedMs += grantedMs;
+          busy = wall.setTimeout(giveUp, grantedMs);
+          return;
+        }
         cleanup();
         const latest = this.mock.rest.log
           .slice(-3)
@@ -342,12 +352,15 @@ export class InteractionRun extends EventEmitter<{ change: [] }> {
             `discordjs-test-kit: the bot was still working ${MAX_BUSY_WAIT_MS / 1000}s after this interaction without showing a reply. Its latest requests: ${latest || "none"}`,
           ),
         );
-      }, MAX_BUSY_WAIT_MS);
+      };
+      let busy = wall.setTimeout(giveUp, MAX_BUSY_WAIT_MS);
       const arm = () => {
         runnable.clearTimeout(timer);
         if (this.mock.openRequests > 0) return;
         const limitedMs =
-          whenQuiet === "fail" ? this.mock.rest.rateLimitLeftMs : 0;
+          whenQuiet === "fail"
+            ? this.mock.rest.rateLimitLeftMs
+            : this.mock.rest.sleepLeftMs;
         timer = runnable.setTimeout(() => {
           cleanup();
           if (whenQuiet === "settle") return resolve(this);
@@ -1104,14 +1117,20 @@ export class DiscordMock {
   }
 
   /**
-   * Resolves once the bot has had no REST request open and been sent no Dispatch for `quietMs`.
+   * Resolves once the bot has had no REST request open and been sent no Dispatch for `quietMs`. A
+   * request that discord.js holds until a 429's Retry-After is over counts as open, unless
+   * `throughRateLimits` is false.
    * A heuristic: a bot that thinks longer than `quietMs` before its first request looks idle.
    * The spell must then last `QUIET_CONFIRM_TURNS` turns of the event loop.
    */
   waitForIdle(
-    opts: { quietMs?: number; timeoutMs?: number } = {},
+    opts: {
+      quietMs?: number;
+      timeoutMs?: number;
+      throughRateLimits?: boolean;
+    } = {},
   ): Promise<void> {
-    const { quietMs = 100, timeoutMs = 2_000 } = opts;
+    const { quietMs = 100, timeoutMs = 2_000, throughRateLimits = true } = opts;
     return new Promise((resolve, reject) => {
       let quiet: ReturnType<typeof runnable.setTimeout> | undefined;
       // Bumped by every change, so a confirmation started before it no longer counts.
@@ -1131,7 +1150,11 @@ export class DiscordMock {
         runnable.clearTimeout(quiet);
         const started = generation;
         if (this.openRequests > 0) return;
-        const left = quietMs - (runnable.now() - this.lastActivityAt);
+        const asleep = throughRateLimits ? this.rest.sleepLeftMs : 0;
+        const left =
+          asleep > 0
+            ? asleep + quietMs
+            : quietMs - (runnable.now() - this.lastActivityAt);
         // Already quiet long enough: a 0ms timer would still cost a timer phase (1ms in Node).
         if (left <= 0) confirm(QUIET_CONFIRM_TURNS, started);
         else
@@ -1140,23 +1163,43 @@ export class DiscordMock {
             left,
           );
       };
-      const deadline = runnable.setTimeout(() => {
+      const stopDeadline = this.deadline(timeoutMs, throughRateLimits, () => {
         cleanup();
         reject(
           new Error(
             `discordjs-test-kit: the bot was still busy after ${timeoutMs / 1000}s (${this.openRequests} requests open)`,
           ),
         );
-      }, timeoutMs);
+      });
       const cleanup = () => {
         generation++;
         runnable.clearTimeout(quiet);
-        runnable.clearTimeout(deadline);
+        stopDeadline();
         this.activity.off("change", restart);
       };
       this.activity.on("change", restart);
       restart();
     });
+  }
+
+  /**
+   * Calls `late` after `ms` of runnable time, plus what discord.js spent waiting out rate limits meanwhile.
+   * Returns a function that calls it off.
+   */
+  private deadline(ms: number, throughRateLimits: boolean, late: () => void) {
+    const { sleptBeforeMs } = this.rest;
+    let allowedMs = ms;
+    let timer: ReturnType<typeof runnable.setTimeout>;
+    const check = () => {
+      const grantedMs = throughRateLimits
+        ? ms + this.rest.sleptMs - sleptBeforeMs - allowedMs
+        : 0;
+      if (grantedMs <= 0) return late();
+      allowedMs += grantedMs;
+      timer = runnable.setTimeout(check, grantedMs);
+    };
+    timer = runnable.setTimeout(check, ms);
+    return () => runnable.clearTimeout(timer);
   }
 
   /** Requests the bot is waiting on, those still on their way here included. */
@@ -1266,12 +1309,12 @@ export class DiscordMock {
         cleanup();
         resolve(found);
       };
-      const timer = runnable.setTimeout(() => {
+      const stopDeadline = this.deadline(opts.timeoutMs ?? 2_000, true, () => {
         cleanup();
         reject(new Error("discordjs-test-kit: no match"));
-      }, opts.timeoutMs ?? 2_000);
+      });
       const cleanup = () => {
-        runnable.clearTimeout(timer);
+        stopDeadline();
         this.activity.off("change", check);
       };
       this.activity.on("change", check);
@@ -1289,17 +1332,17 @@ export class DiscordMock {
         cleanup();
         resolve(value);
       };
-      const timer = runnable.setTimeout(() => {
+      const stopDeadline = this.deadline(timeoutMs, true, () => {
         cleanup();
         reject(new Error(`discordjs-test-kit: no match within ${timeoutMs}ms`));
-      }, timeoutMs);
+      });
       const on = this.state.on.bind(this.state) as (
         event: string,
         fn: (value: T) => void,
       ) => void;
       const off = this.state.off.bind(this.state) as typeof on;
       const cleanup = () => {
-        runnable.clearTimeout(timer);
+        stopDeadline();
         for (const event of events) off(event, listener);
       };
       for (const event of events) on(event, listener);
