@@ -62,8 +62,11 @@ it("records a Gap when the whole list is asked for without GUILD_MEMBERS", async
 
   await expect(guild.members.fetch({ time: 200 })).rejects.toThrow();
 
-  expect(() => mock.assertNoUnhandledRequests()).toThrow(
-    /without GUILD_MEMBERS/,
+  // On a busy machine the fetch can give up before its request reaches the mock.
+  await vi.waitFor(() =>
+    expect(() => mock.assertNoUnhandledRequests()).toThrow(
+      /without GUILD_MEMBERS/,
+    ),
   );
 });
 
