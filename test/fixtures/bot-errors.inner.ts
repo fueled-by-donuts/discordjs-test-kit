@@ -63,6 +63,15 @@ it("fails an assertion too", async () => {
   expect(discord.messages(general)).toHaveLength(2);
 });
 
+it("asks for something the kit doesn't model too", async () => {
+  const { alice, general, discord } = await boot(async (message) => {
+    await message.client.rest.get("/sticker-packs").catch(() => {});
+    (null as never as string).trim();
+  });
+  alice.post(general, { content: "hello" });
+  await discord.waitForIdle();
+});
+
 it("crashes in another way than the test expects", async () => {
   const { alice, general, discord } = await boot(() => {
     console.error(new TypeError("first"));

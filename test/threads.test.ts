@@ -529,3 +529,28 @@ it("sets a thread's slow mode, pin and invitations with Manage Threads", async (
   expect(post.flags.has(ChannelFlags.Pinned)).toBe(true);
   mock.assertNoUnhandledRequests();
 });
+
+it("starts a thread with the archive time and slow mode the bot asks for", async () => {
+  const { channel } = await startInText(
+    SEND | Permission.CreatePublicThreads | Permission.ManageThreads,
+  );
+
+  const thread = await channel.threads.create({
+    name: "standup",
+    autoArchiveDuration: 60,
+    rateLimitPerUser: 5,
+  });
+
+  expect(thread.autoArchiveDuration).toBe(60);
+  expect(thread.rateLimitPerUser).toBe(5);
+});
+
+it("refuses to archive an archived thread again", async () => {
+  const { channel } = await startInText(
+    SEND | Permission.CreatePublicThreads | Permission.ManageThreads,
+  );
+  const thread = await channel.threads.create({ name: "standup" });
+  await thread.setArchived(true);
+
+  await expect(thread.setArchived(true)).rejects.toMatchObject({ code: 50083 });
+});
