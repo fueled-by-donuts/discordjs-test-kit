@@ -26,4 +26,4 @@ These are verified by the kit's own tests against a stock `Client`.
 | `missingPermissions()`         | 403, code 50013                   | Throws, no retry                      | `DiscordAPIError` with `code` 50013        |
 | `error(status, code, message)` | Any 4xx                           | Throws, no retry                      | `DiscordAPIError` with Discord's `code`    |
 
-`answerWith` holds until the test ends, so a persistent 429 never clears and discord.js waits forever. A rate limit only shows as latency to the bot; test it only if the bot sets `rejectOnRateLimit`.
+`answerWith` holds until the test ends or you call the function it returns. A 429 left in place never clears, and discord.js waits forever. To test a limit that ends, clear it before the bot retries: `setTimeout(recover, 1_000)` for a `retryAfter` of 2.5 seconds. The kit's waits sit out the limit with the bot.

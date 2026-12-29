@@ -982,6 +982,7 @@ class Discord {
       commands: options.commands?.length,
     });
     this.client = client;
+    this.mock.rest.waitsOutRateLimits = !client.options.rest?.rejectOnRateLimit;
     this.markAction();
     this.botErrors.watchClient(client);
     if (options.appOwner) this.mock.developerId = options.appOwner.id;
@@ -1639,7 +1640,11 @@ class Discord {
     // A bot often does more after the answer the test waited for, and may crash on it.
     if (this.client)
       await this.mock
-        .waitForIdle({ quietMs: LAST_REQUESTS_MS, timeoutMs: 500 })
+        .waitForIdle({
+          quietMs: LAST_REQUESTS_MS,
+          timeoutMs: 500,
+          throughRateLimits: false,
+        })
         .catch(() => {});
     this.botErrors.stop();
     resetClock();

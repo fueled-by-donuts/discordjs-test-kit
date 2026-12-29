@@ -56,6 +56,8 @@ These no longer do anything:
 - Searching the server's members through the gateway ignores case.
 - After an invite with `unique`, the next one with the same settings gives that invite again, not the oldest.
 - Several bad requests, such as an unreadable permission or date, crashed the kit instead of being refused.
+- Every other wait now sits out a rate limit too, up to 10 seconds: `waitForIdle`, `click`, `select`, `waitForMessage` and the other `waitFor` methods. They took a bot that was waiting to retry for one that had finished, so a click could return the message before the bot's edit. A limit you leave in place for good is waited out once.
+- The 10 seconds a bot gets to answer after deferring no longer include the time Discord made it wait for rate limits.
 
 ## 0.11.0
 

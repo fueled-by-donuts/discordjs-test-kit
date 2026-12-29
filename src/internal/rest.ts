@@ -127,6 +127,12 @@ export interface LoggedRequest {
   answer?: RestResponse;
 }
 
+/** @discordjs/rest retries `offset` ms after Retry-After, 50 by default, and the retry has to get here. */
+const RETRY_MARGIN_MS = 100;
+
+/** The longest Retry-After the kit's waits sit out: as long as a run waits on a busy bot. */
+const LONGEST_SLEEP_MS = 10_000;
+
 export class RestRouter {
   private builtins: Route[] = [];
   private overrides: Route[] = [];
@@ -136,12 +142,42 @@ export class RestRouter {
   readonly unhandled: string[] = [];
   /** When the longest wait a 429 asked of the bot ends, on the wall clock. */
   private rateLimitedUntil = 0;
+  /** The same, of the waits worth holding a test for: see `countWait`. */
+  private sleepingUntil = 0;
+  /** How long those waits last in all. A wait on the bot lasts that much longer. */
+  sleptMs = 0;
+  /** The last status of each request the bot made, by method and path. */
+  private readonly lastStatus = new Map<string, number>();
+  /** Whether discord.js waits out a 429. A bot that sets `rejectOnRateLimit` gets an error at once. */
+  waitsOutRateLimits = true;
 
   constructor(private readonly onRequest?: (request: LoggedRequest) => void) {}
 
   /** How long the bot still has to wait before discord.js retries a request answered 429. */
   get rateLimitLeftMs(): number {
     return Math.max(0, this.rateLimitedUntil - wall.now());
+  }
+
+  /** How long a request of the bot's is still asleep in discord.js, which makes the bot look idle. */
+  get sleepLeftMs(): number {
+    return Math.max(0, this.sleepingUntil - wall.now());
+  }
+
+  /** `sleptMs` up to now, without what's left of the current sleep. */
+  get sleptBeforeMs(): number {
+    return this.sleptMs - this.sleepLeftMs;
+  }
+
+  /**
+   * Holds the kit's waits until the bot retries. Not for a limit answered again after it was waited out,
+   * which a test left in place for good, nor for one longer than a test would wait.
+   */
+  private countWait(retryAfterMs: number) {
+    if (!this.waitsOutRateLimits || retryAfterMs > LONGEST_SLEEP_MS) return;
+    const now = wall.now();
+    const until = now + retryAfterMs + RETRY_MARGIN_MS;
+    this.sleptMs += Math.max(0, until - Math.max(now, this.sleepingUntil));
+    this.sleepingUntil = Math.max(until, this.sleepingUntil);
   }
 
   /** Record a Gap and answer 404 with code 0, which no real Discord error uses. */
@@ -230,11 +266,16 @@ export class RestRouter {
     entry.status = result.status;
     if (result.status >= 400 || result.dropConnection) entry.answer = result;
 
-    if (result.status === 429)
+    const request = `${method} ${path}`;
+    if (result.status === 429) {
+      const retryAfterMs = Number(result.headers?.["retry-after"] ?? 0) * 1000;
       this.rateLimitedUntil = Math.max(
         this.rateLimitedUntil,
-        wall.now() + Number(result.headers?.["retry-after"] ?? 0) * 1000,
+        wall.now() + retryAfterMs,
       );
+      if (this.lastStatus.get(request) !== 429) this.countWait(retryAfterMs);
+    }
+    this.lastStatus.set(request, result.status);
 
     if (result.dropConnection === "rst")
       return void req.socket.resetAndDestroy();
