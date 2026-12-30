@@ -1,7 +1,7 @@
 {
   "discordApiTypes": "0.38.59",
   "rest": {
-    "covered": 197,
+    "covered": 198,
     "botCallable": 213,
     "notBotCallable": 15
   },
@@ -89,6 +89,7 @@
     "GET /guilds/:/members",
     "GET /guilds/:/members/:",
     "GET /guilds/:/members/search",
+    "GET /guilds/:/messages/search",
     "GET /guilds/:/onboarding",
     "GET /guilds/:/permissions/member/:",
     "GET /guilds/:/permissions/role/:",

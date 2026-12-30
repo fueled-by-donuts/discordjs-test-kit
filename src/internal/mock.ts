@@ -128,6 +128,7 @@ import { outranks } from "./roles.js";
 import { runnable, wall } from "./runnable-clock.js";
 import { registerScheduledEventRoutes } from "./scheduled-events.js";
 import { requireAcceptedRules } from "./screening.js";
+import { registerSearchRoute } from "./search.js";
 import { snowflake, snowflakeOnShard } from "./snowflake.js";
 import { registerSoundboardRoutes } from "./soundboard.js";
 import { endStage, registerStageRoutes, startStage } from "./stages.js";
@@ -4147,6 +4148,7 @@ export class DiscordMock {
     registerMemberRoutes(this, authed);
     registerGuildRoutes(this, authed);
     registerGuildSettingsRoutes(this, authed);
+    registerSearchRoute(this, authed);
     registerPermissionRoutes(this, authed);
     registerMonetizationRoutes(this, authed);
     registerInviteRoutes(this, authed);
