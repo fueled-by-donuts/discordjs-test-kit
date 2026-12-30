@@ -13,7 +13,7 @@ Discord refuses these, so the kit does too:
 - A direct message channel with the bot itself (50007), or with nobody (50033, it was 10013).
 - An overwrite for a role or a member that doesn't exist (10009).
 - Moving two channels to another category in one request (40009), a category into a category, and giving a category or a voice channel a topic by editing it.
-- Editing or deleting a notice such as "renamed the thread" or "pinned a message", or editing a poll's result (50021).
+- Editing a notice such as "renamed the thread" or "pinned a message", or a poll's result, and deleting "renamed the thread" (50021).
 - A slowmode over 21,600 seconds on a new thread or post.
 - A webhook in a category, or named "everyone".
 - A sound that isn't one, such as `Buffer.from("fake")` (50110).

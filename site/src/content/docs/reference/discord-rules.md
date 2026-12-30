@@ -132,6 +132,7 @@ Sending, editing, replying and following up over a limit gets 400 with 50035. A 
 ## Roles
 
 - The bot creates, edits and deletes roles with Manage Roles, only below its highest role, and only with permissions it holds. Each sends a `GUILD_ROLE_*` event.
+- Giving someone @everyone: 10011.
 - The role that holds the bot's `permissions` is its own (`guild.roles.botRoleFor(client.user)`). Nobody can give it or take it: 50013.
 - A new role takes position 1, and the others keep theirs (checked nightly).
 - When two roles share a position, the older one ranks higher.
@@ -169,7 +170,7 @@ Sending, editing, replying and following up over a limit gets 400 with 50035. A 
 ### Editing, locking and archiving
 
 - The bot edits a thread's name, archived, locked and auto-archive settings with Manage Threads, or as its creator.
-- Slowmode needs Manage Threads.
+- Slowmode needs Manage Threads, and goes up to 21,600 seconds: 50035.
 - Acting on an archived thread: 50083. Joining, leaving and adding a member still work.
 - The bot posting in an archived thread opens it again.
 - Posting in a locked thread without Manage Threads: 50001.
@@ -223,6 +224,7 @@ Most of this is checked nightly.
 - `mentions`, `mention_roles` and `mention_everyone` are worked out from the text and `allowed_mentions`. An edit that changes the text works them out again.
 - @everyone, @here and a role that isn't mentionable need Mention Everyone. Without it, the message is sent and doesn't ping them.
 - Text in code pings nobody, and neither does a user outside the server.
+- The same id twice in `allowed_mentions`, or an id that isn't one: 50035.
 - A reply pings the author it answers, unless `replied_user` is false.
 - An interaction's reply pings only users, unless `allowed_mentions` says otherwise, as documented.
 
@@ -239,7 +241,7 @@ Most of this is checked nightly.
 ### Replies, forwards and nonces
 
 - A reply needs Read Message History: 160002.
-- A reply can't answer a system message: 50035.
+- A reply can't answer a notice such as "pinned a message": 50035. It can answer a poll's result.
 - With `fail_if_not_exists` false, a reply can answer a message that's gone.
 - A forward has nothing else in the message: 160011.
 - A forward needs Read Message History in the channel it comes from: 160009.
@@ -247,6 +249,15 @@ Most of this is checked nightly.
 - A forward can't be edited: 160013.
 - A nonce has up to 25 characters, and comes back in the answer and in `MESSAGE_CREATE`.
 - With `enforce_nonce`, reusing a nonce in the same channel within 5 minutes returns the first message and sends nothing.
+
+### Lists
+
+- A `limit` outside its range is 50035: 1 to 100 for messages, reactions and a poll's voters, 1 to 50 for pins, and 1 to 1,000 for members and bans.
+- An empty member search: 50035.
+
+### DMs
+
+- A DM with the bot itself: 50007. With an id nobody has: 50033.
 
 ## Pins
 
@@ -264,6 +275,7 @@ Most of this is checked nightly.
 - Messages over two weeks old: 50034.
 - A duplicate id: 50035.
 - It sends one `MESSAGE_DELETE_BULK`.
+- Editing one of Discord's notices, such as "pinned a message", or a poll's result: 50021. So is deleting "renamed the thread" or the message a thread starts with, but a "pinned a message" notice can be deleted.
 - In a DM, the bot deletes only its own messages. Another user's is 50003 (inferred).
 
 ## Reactions
@@ -392,6 +404,7 @@ Most of this is checked nightly.
 - The bot creates voice and place events (`GUILD_ONLY`), edits them and deletes them. A place event needs a location and an end.
 - The status goes from `SCHEDULED` to `ACTIVE` to `COMPLETED`, or to `CANCELED`. Other changes are 50035. A finished event can't be edited: 180000.
 - An event starts in the future, within five years, and ends after it starts: 50035.
+- A location has up to 100 characters, and a description up to 1,000: 50035.
 - An empty name keeps the one the event has.
 - An event moves between a voice channel and a place. Deleting its channel deletes it, without an event for the bot.
 - The bot sets, replaces and removes an event's cover (`image`), a picture as a data URI. Anything else leaves the event without a cover.
@@ -473,7 +486,7 @@ Most of this is checked nightly.
 ### Rules
 
 - The bot lists, gets, creates, edits and deletes rules with Manage Server: 50013. A `TIMEOUT` action also needs Moderate Members.
-- These answer 50035: a rule without 1 to 5 actions, a regex with look-around or a backreference, a mention limit over 50, a second rule of a kind that allows one, and a field over its limit.
+- These answer 50035: a rule without 1 to 5 actions, a regex with look-around or a backreference, a mention limit over 50, an exempt role or channel that doesn't exist, a second rule of a kind that allows one, and a field over its limit.
 - `SPAM` and `KEYWORD_PRESET` rules are kept and listed, but never block anything. Discord doesn't publish its word lists.
 - Rule changes send `AUTO_MODERATION_RULE_*`, with audit log entries 140 to 142, only to a bot with Manage Server.
 - `MEMBER_PROFILE` rules, `BLOCK_MEMBER_INTERACTION` and a regex JavaScript can't compile are not supported.
