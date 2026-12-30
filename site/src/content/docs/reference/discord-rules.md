@@ -73,6 +73,7 @@ Checked nightly, except for what members do.
 - Members press a button and pick an option by its label. It fails when no label matches, when several do, when the component is disabled, or when the button is a link.
 - Members can also press a button by its row and column, counted from 1. A select menu takes a row too, and so does the button beside a section's text.
 - Only the member who ran the command can use the components of an ephemeral message.
+- Nobody can use a message that was deleted: the action throws.
 - User, role, mentionable and channel selects take members of the server, roles, and channels the member can view that fit the select's `channel_types`. What the picker offers is inferred.
 - `resolved` is filled in as discord.js reads it.
 - Components V2 (`IS_COMPONENTS_V2`) takes up to 40 components, nested ones included: 50035.
@@ -81,6 +82,7 @@ Checked nightly, except for what members do.
 - `waitForMessage` reads the text of Text Displays.
 - Discord's limits on each part answer 50035, worded as Discord does: a select with no options, two components with the same `custom_id`, a label that's too long, a button without a `custom_id`.
 - A custom emoji's id and a premium button's SKU aren't checked. The kit can't tell one Discord would refuse from one the test didn't create.
+- A button's `style` can be sent as text: `"5"` is a link button.
 - Components without an `id` get one, numbered from 1, each before what it holds. Ids the bot gave are skipped.
 
 ## Limits
@@ -258,6 +260,20 @@ Most of this is checked nightly.
 ### DMs
 
 - A DM with the bot itself: 50007. With an id nobody has: 50033.
+- A message to someone who shares no server with the bot, such as a member it just kicked or banned: 403 with 50278. The code and its text are documented. The 403 is what bot authors report.
+- After `closeDMs()`, the bot's messages to that member fail with 50007. Some bot authors report 50278 there too, so a bot should expect both.
+
+### Search
+
+The bot searches a server's messages (`GET /guilds/:id/messages/search`). What a text finds was checked against Discord on 2026-12-30.
+
+- The app needs the Message Content intent: 50001 without it.
+- The words are looked for in order and near each other, in the text and the embeds. `slop` says how many words can be in between, 2 by default.
+- A word is found whatever its English ending: `run` finds "running", and `walr` finds nothing. The kit's list of endings is shorter than Discord's.
+- A channel's threads are searched with it. A channel that doesn't exist is 50001, and one the bot can't read is left out.
+- `has` and `author_type` find any of the values given, and none of those with a `-` in front.
+- A message is found as soon as it's sent. Discord takes a few seconds, and answers 202 until the server is indexed.
+- `embed_type`, `embed_provider`, and sorting several results by relevance are not supported.
 
 ## Pins
 
@@ -322,6 +338,22 @@ Most of this is checked nightly.
 - The widget lists the voice and stage channels @everyone can view and join. It lists up to 100 online members, with anonymised ids counting from 0, without the bot.
 - A widget with an invite channel is not supported: Discord doesn't document the invite it makes.
 - `client.fetchGuildPreview()` works for a server the bot is in, with member and online counts. Any other server is not supported.
+
+### Welcome screen and onboarding
+
+- The bot sets a Community server's welcome screen with Manage Server. In another server: 50001.
+- The bot sets a Community server's onboarding with Manage Server and Manage Roles: 50013. In another server this is not supported.
+- Onboarding switches on with 7 default channels, 5 of them open to everyone: 350000 otherwise. This is from Discord's docs, not checked.
+- Members don't go through onboarding, and the audit log has no entry for these changes.
+
+### Paused invites and DMs
+
+- `guild.setIncidentActions()` pauses invites or DMs with Manage Server, and sends `GUILD_UPDATE`. A pause lasts up to 24 hours: 50035. One left out of the call ends.
+- While invites are paused, a member can't join through one: `discord.member(server, name, { invite })` throws.
+
+### Integrations
+
+- `guild.fetchIntegrations()` lists one for each bot in the server, with Manage Server. That the server's owner added them all is inferred. Removing one is not supported.
 
 ### Templates
 
@@ -390,8 +422,8 @@ Most of this is checked nightly.
 
 ### By members
 
-- Members create, edit and delete events in a voice channel or at a place. This sends `GUILD_SCHEDULED_EVENT_CREATE`, `_UPDATE` and `_DELETE` with `GUILD_SCHEDULED_EVENTS`. That every bot with the intent gets them is inferred.
-- Creating one needs Create Events. In a voice channel, it also needs View Channel and Connect there.
+- Members create, edit and delete events in a voice channel, on a stage or at a place. This sends `GUILD_SCHEDULED_EVENT_CREATE`, `_UPDATE` and `_DELETE` with `GUILD_SCHEDULED_EVENTS`. That every bot with the intent gets them is inferred.
+- Creating one needs Create Events. In a voice channel, it also needs View Channel and Connect there. On a stage, it needs View Channel, Manage Channels, Mute Members and Move Members.
 - Editing or deleting someone else's needs Manage Events.
 - Only a `SCHEDULED` event can be edited.
 - A place event made by a member ends an hour after it starts. The Discord app's default isn't documented.
@@ -401,14 +433,14 @@ Most of this is checked nightly.
 ### By the bot
 
 - The bot gets one event or the server's events. An unknown one is 10070.
-- The bot creates voice and place events (`GUILD_ONLY`), edits them and deletes them. A place event needs a location and an end.
+- The bot creates voice, stage and place events (`GUILD_ONLY`), edits them and deletes them. A place event needs a location and an end.
 - The status goes from `SCHEDULED` to `ACTIVE` to `COMPLETED`, or to `CANCELED`. Other changes are 50035. A finished event can't be edited: 180000.
 - An event starts in the future, within five years, and ends after it starts: 50035.
 - A location has up to 100 characters, and a description up to 1,000: 50035.
 - An empty name keeps the one the event has.
 - An event moves between a voice channel and a place. Deleting its channel deletes it, without an event for the bot.
 - The bot sets, replaces and removes an event's cover (`image`), a picture as a data URI. Anything else leaves the event without a cover.
-- Stage events and recurrence are not supported.
+- Starting a stage's event (`ACTIVE`) and recurrence are not supported.
 
 ## Emojis
 
@@ -486,16 +518,16 @@ Most of this is checked nightly.
 ### Rules
 
 - The bot lists, gets, creates, edits and deletes rules with Manage Server: 50013. A `TIMEOUT` action also needs Moderate Members.
-- These answer 50035: a rule without 1 to 5 actions, a regex with look-around or a backreference, a mention limit over 50, an exempt role or channel that doesn't exist, a second rule of a kind that allows one, and a field over its limit.
+- These answer 50035: a rule without 1 to 5 actions, a regex Rust can't compile, such as one with look-around or a backreference, a mention limit over 50, an exempt role or channel that doesn't exist, a second rule of a kind that allows one, and a field over its limit.
 - `SPAM` and `KEYWORD_PRESET` rules are kept and listed, but never block anything. Discord doesn't publish its word lists.
 - Rule changes send `AUTO_MODERATION_RULE_*`, with audit log entries 140 to 142, only to a bot with Manage Server.
-- `MEMBER_PROFILE` rules, `BLOCK_MEMBER_INTERACTION` and a regex JavaScript can't compile are not supported.
+- `MEMBER_PROFILE` rules, `BLOCK_MEMBER_INTERACTION` and a few parts of Rust's regexes, such as `(?x)` and `[a&&b]`, are not supported.
 
 ### What they block
 
 - `KEYWORD` and `MENTION_SPAM` rules check what members post, except for exempt roles and channels. That nobody else is exempt is inferred.
 - Keywords match as `cat*`, `*dog`, `*ana*` or whole words, ignoring case. `allow_list` works.
-- `regex_patterns` run as JavaScript RegExps. That they mostly agree with Discord's Rust ones is inferred.
+- `regex_patterns` are read as the Rust regexes Discord takes, so `(?i)`, `\p{L}` and `[[:alpha:]]` work, and `\w` and `\b` know every alphabet. Which patterns are taken was checked against Discord. What they match is from Rust's docs.
 - `BLOCK_MESSAGE` makes the post throw `AutoMod blocked …`, and creates no message.
 - `SEND_ALERT_MESSAGE` posts an `AUTO_MODERATION_ACTION` message with an `auto_moderation_message` embed.
 - `TIMEOUT` times the member out.
@@ -592,6 +624,7 @@ Most of this is checked nightly.
 ## Gateway
 
 - `GET /gateway` answers the URL.
+- `client.login()` resolves before `clientReady`, as on Discord.
 - A bad token on identify or resume: 4004.
 - A payload that can't be read: 4002.
 - Opcode 8 (`members.fetch()`) answers with `GUILD_MEMBERS_CHUNK`. The full member list needs `GUILD_MEMBERS`.

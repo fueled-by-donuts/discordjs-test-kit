@@ -2,18 +2,30 @@
 
 ## Unreleased
 
-The audit log has what an anti-raid bot listens for: channels, roles, webhooks, invites, threads, pins and overwrites. A test can play the raider.
+The audit log has what an anti-raid bot listens for: channels, roles, webhooks, invites, threads, pins and overwrites. A test can play the raider. 24 more open-source bots were run on the kit, and what they turned up was checked against a real Discord server.
 
 ### New
 
 - `raider.createChannel(name)`, `raider.deleteChannel(channel)`, `raider.createRole(name, permissions)`, `raider.deleteRole(role)` and `raider.createWebhook(channel, name)`: a member does it from the Discord app, with the permissions they have, and the audit log names them.
 - The audit log has entries for channels, overwrites, roles, webhooks, invites and threads created, edited and deleted, for pins, and for moving or disconnecting someone in voice, whoever does it.
+- The bot can search a server's messages, set a Community server's welcome screen and onboarding, pause invites and DMs with `guild.setIncidentActions()`, list integrations, and schedule an event on a stage.
+- `alice.setPresence({ status: "online", activities: [game, customStatus] })`: a member does several things at once, each with its `details` and `state`.
+- `alice.createEvent(name, stage, start)` takes a stage.
 
 ### May fail tests that passed
 
+- The bot's message to someone who shares no server with it is refused with 50278, as on Discord. A bot that kicks or bans someone and then messages them never reaches them: it has to send the message first.
+- `client.login()` resolves before `clientReady`, as on Discord. A bot that adds its `clientReady` listener after `await client.login()` now hears it, and one that reads its servers right after `login()` finds them not loaded yet: `client.user` is set, `client.isReady()` is false.
+- AutoMod regexes are read as the Rust ones Discord takes. `\p{L}` matched the letters "p{L}", and `\bпривет\b` matched nothing. A pattern Discord refuses, such as `\Z` or `[\w-_]`, is refused.
+- A member can't click, react to or edit a message that was deleted.
 - A message the bot deletes on its own is no longer in the audit log, as on Discord. A bulk delete still is.
 - Repeats merge, as on Discord. When a moderator deletes three messages from the same person in a channel within five minutes, that's one entry with a `count` of 3, and the bot hears `guildAuditLogEntryCreate` once.
 - `fetchAuditLogs()` without a `type` finds more entries than before.
+
+### Fixes
+
+- A button's `style` sent as text, such as `"5"`, was refused.
+- Clicking on a message that isn't there says so, where it was a TypeError.
 
 ## 0.12.0
 
