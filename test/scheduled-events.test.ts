@@ -357,3 +357,39 @@ it("tells the bot when a member takes Interested back", async () => {
   // Assert
   expect((await removed)[1].id).toBe(alice.id);
 });
+
+it("schedules an event on a stage, for a bot that could moderate it", async () => {
+  // Arrange
+  const guild = mock.createGuild("g", { community: true });
+  const stage = mock.createStageChannel(guild, "stage");
+  const lobby = mock.createVoiceChannel(guild, "lobby");
+  mock.grantBot(Permission.CreateEvents);
+  await login([GatewayIntentBits.Guilds]);
+  const events = client.guilds.cache.get(guild.id)!.scheduledEvents;
+  const create = (channel: string) =>
+    events.create({
+      name: "Town hall",
+      scheduledStartTime: start,
+      privacyLevel: GuildScheduledEventPrivacyLevel.GuildOnly,
+      entityType: GuildScheduledEventEntityType.StageInstance,
+      channel,
+    });
+
+  // Act
+  const refused = create(stage.id);
+
+  // Assert
+  await expect(refused).rejects.toMatchObject({ code: 50013 });
+  mock.grantBot(
+    Permission.ManageChannels | Permission.MuteMembers | Permission.MoveMembers,
+  );
+  const event = await create(stage.id);
+  expect([event.channelId, event.entityType]).toEqual([
+    stage.id,
+    GuildScheduledEventEntityType.StageInstance,
+  ]);
+  expect((await event.edit({ name: "Q&A" })).name).toBe("Q&A");
+  await expect(create(lobby.id)).rejects.toThrow(
+    "channel_id[GUILD_SCHEDULED_EVENT_INVALID_CHANNEL_TYPE]: Invalid channel type for event.",
+  );
+});

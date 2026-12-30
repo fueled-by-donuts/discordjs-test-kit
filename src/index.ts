@@ -593,15 +593,16 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
     options?: { maxUses?: number | undefined },
   ): string;
   /**
-   * Creates a scheduled event starting at `start`, in voice channel `where` or at a place outside
-   * Discord named by the string. Needs Create Events (and View Channel and Connect in the channel).
+   * Creates a scheduled event starting at `start`, in voice or stage channel `where` or at a place
+   * outside Discord named by the string. Needs Create Events, and in the channel View Channel and
+   * Connect, or for a stage Manage Channels, Mute Members and Move Members.
    * The bot hears `guildScheduledEventCreate` with GUILD_SCHEDULED_EVENTS. A place event ends an
    * hour after it starts.
    * @example const raid = alice.createEvent("Raid night", lobby, new Date("2026-12-01T20:00Z"));
    */
   createEvent(
     name: string,
-    where: VoiceChannel<G> | string,
+    where: VoiceChannel<G> | StageChannel<G> | string,
     start: Date,
   ): ScheduledEvent<G>;
   /**
@@ -2241,7 +2242,7 @@ class MemberActor {
 
   createEvent(
     name: string,
-    where: VoiceChannel | string,
+    where: VoiceChannel | StageChannel | string,
     start: Date,
   ): ScheduledEvent {
     this.markAction();

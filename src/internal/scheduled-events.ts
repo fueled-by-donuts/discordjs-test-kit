@@ -46,7 +46,7 @@ export interface EventInput {
   description?: string;
 }
 
-const isoDate = (value: unknown) =>
+export const isoDate = (value: unknown) =>
   value == null ? null : new Date(String(value)).toISOString();
 
 /** Where an external event is. A voice event's is an empty object once it's edited (test guild, 2026-12-29). */
@@ -78,9 +78,22 @@ function eventPermissionProblem(
   const manage = own
     ? Permission.CreateEvents | Permission.ManageEvents
     : Permission.ManageEvents;
-  const voice = Permission.ViewChannel | Permission.Connect;
-  if (!(perms & manage) || (channel && (perms & voice) !== voice))
-    return `${own ? "Create Events" : "Manage Events"}${channel ? ", View Channel and Connect in its channel" : ""}`;
+  // "Permissions for events with entity_type: STAGE_INSTANCE" are a stage moderator's.
+  const [needed, names] =
+    channel?.type === ChannelType.GuildStageVoice
+      ? [
+          Permission.ViewChannel |
+            Permission.ManageChannels |
+            Permission.MuteMembers |
+            Permission.MoveMembers,
+          "View Channel, Manage Channels, Mute Members and Move Members",
+        ]
+      : [
+          Permission.ViewChannel | Permission.Connect,
+          "View Channel and Connect",
+        ];
+  if (!(perms & manage) || (channel && (perms & needed) !== needed))
+    return `${own ? "Create Events" : "Manage Events"}${channel ? `, ${names} in its channel` : ""}`;
   return undefined;
 }
 
@@ -122,9 +135,10 @@ export function createScheduledEvent(
   input: EventInput,
 ): APIGuildScheduledEvent {
   const channel = "channel" in input.place ? input.place.channel : undefined;
-  if (channel && channel.type !== ChannelType.GuildVoice)
+  const stage = channel?.type === ChannelType.GuildStageVoice;
+  if (channel && !stage && channel.type !== ChannelType.GuildVoice)
     throw new Error(
-      "discordjs-test-kit: an event's channel must be a voice channel (stage events aren't modelled)",
+      "discordjs-test-kit: an event's channel must be a voice or a stage channel",
     );
   if (lengthOf(input.name) < 1 || lengthOf(input.name) > 100)
     throw new Error("discordjs-test-kit: an event's name is 1-100 characters");
@@ -151,9 +165,11 @@ export function createScheduledEvent(
       : new Date(input.start.getTime() + 3_600_000).toISOString(),
     privacy_level: GuildScheduledEventPrivacyLevel.GuildOnly,
     status: GuildScheduledEventStatus.Scheduled,
-    entity_type: channel
-      ? GuildScheduledEventEntityType.Voice
-      : GuildScheduledEventEntityType.External,
+    entity_type: stage
+      ? GuildScheduledEventEntityType.StageInstance
+      : channel
+        ? GuildScheduledEventEntityType.Voice
+        : GuildScheduledEventEntityType.External,
     entity_id: null,
     entity_metadata:
       "location" in input.place ? { location: input.place.location } : null,
@@ -578,8 +594,8 @@ export function registerScheduledEventRoutes(
 
   // Create Guild Scheduled Event. A VOICE event needs a voice channel_id, an EXTERNAL one
   // entity_metadata.location and scheduled_end_time. `image` sets the cover, any kind of picture; data
-  // that isn't one leaves the event without (test guild, 2026-12-29). Stage events and recurrence_rule are
-  // a Gap, as is the 100 SCHEDULED/ACTIVE limit, whose error isn't documented.
+  // that isn't one leaves the event without (test guild, 2026-12-29). A STAGE_INSTANCE event is a voice one
+  // in a stage channel; the test guild can't have one. A recurrence_rule is a Gap, as is the 100 SCHEDULED/ACTIVE limit, whose error isn't documented.
   rest.route(
     "POST",
     "/guilds/:guildId/scheduled-events",
@@ -589,8 +605,6 @@ export function registerScheduledEventRoutes(
       const body = (req.body ?? {}) as Record<string, unknown>;
       const invalid = eventError(guild, body);
       if (invalid) return invalid;
-      if (body.entity_type === GuildScheduledEventEntityType.StageInstance)
-        return rest.gap("a stage scheduled event");
       if (body.recurrence_rule != null)
         return rest.gap("a recurring scheduled event");
       const active = scheduledEventsIn(mock, guild.id).filter(
@@ -664,8 +678,13 @@ export function registerScheduledEventRoutes(
         return respond.error(403, 180000, "Cannot update a finished event");
       const invalid = eventError(guild, body, event);
       if (invalid) return invalid;
-      if (body.entity_type === GuildScheduledEventEntityType.StageInstance)
-        return rest.gap("a stage scheduled event");
+      // Whether that makes the stage live isn't documented.
+      if (
+        (body.entity_type ?? event.entity_type) ===
+          GuildScheduledEventEntityType.StageInstance &&
+        Number(body.status) === GuildScheduledEventStatus.Active
+      )
+        return rest.gap("the start of a stage's scheduled event");
       const changed = event as {
         -readonly [
           K in keyof APIGuildScheduledEvent
