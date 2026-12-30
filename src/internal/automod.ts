@@ -14,6 +14,7 @@ import {
   type APIUser,
 } from "discord-api-types/v10";
 import { reasonOf, recordAudit } from "./audit.js";
+import { readRegex } from "./automod-regex.js";
 import {
   badLength,
   formError,
@@ -155,12 +156,6 @@ function keywordPattern(keyword: string) {
   );
 }
 
-/** Rust writes the case-insensitive flag inside the pattern, which JavaScript doesn't read. */
-const regexOf = (pattern: string) =>
-  pattern.startsWith("(?i)")
-    ? new RegExp(pattern.slice(4), "i")
-    : new RegExp(pattern);
-
 /** The keyword and content a KEYWORD rule matches in `content`, if any. */
 function keywordMatch(rule: Rule, content: string) {
   const meta = rule.trigger_metadata;
@@ -170,9 +165,11 @@ function keywordMatch(rule: Rule, content: string) {
     const found = keywordPattern(keyword).exec(content)?.[0];
     if (found && !allowed(found)) return { keyword, matched: found };
   }
-  // Rust regex flavour, run as a JavaScript RegExp: most patterns agree (inferred, not checked).
   for (const pattern of meta.regex_patterns ?? []) {
-    const found = regexOf(pattern).exec(content)?.[0];
+    const read = readRegex(pattern);
+    // A rule with any other pattern was never made.
+    if (typeof read === "string") continue;
+    const found = read.regex.exec(content)?.[0];
     if (found !== undefined && !allowed(found))
       return { keyword: pattern, matched: found };
   }
@@ -404,17 +401,9 @@ function invalid(
       problems.push(notInEnum([...at("presets"), i], preset));
   });
   for (const pattern of meta.regex_patterns ?? []) {
-    // Rust's regexes have no look-around and no backreferences (docs.rs/regex, "Syntax").
-    // Escaped backslashes are taken out first: `\\\\1` is a backslash and a 1.
-    if (/\(\?<?[=!]|\\[1-9]/.test(pattern.replaceAll("\\\\", "")))
-      problems.push(badRegex(pattern));
-    else
-      try {
-        regexOf(pattern);
-      } catch {
-        // It may be one that Rust reads and JavaScript doesn't.
-        return rest.gap("an AutoMod regex JavaScript can't compile");
-      }
+    const read = readRegex(pattern);
+    if (read === "refused") problems.push(badRegex(pattern));
+    if (read === "unread") return rest.gap(`the AutoMod regex ${pattern}`);
   }
   for (const [i, action] of (body.actions ?? []).entries()) {
     const path = ["actions", i, "metadata"];

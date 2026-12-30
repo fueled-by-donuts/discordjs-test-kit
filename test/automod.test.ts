@@ -392,6 +392,83 @@ it("refuses what Discord does in a rule", async () => {
   ).rejects.toThrow(/AUTO_MODERATION_ACTION_TYPE_DISALLOWED|Permissions/);
 });
 
+// Each answer is the test guild's (2026-12-30).
+it("takes the regexes Discord takes, and refuses the ones it refuses", async () => {
+  // Arrange
+  const rules = await loginForRules();
+  const answer = async (pattern: string) => {
+    try {
+      const rule = await rules.create({
+        ...keywordRule,
+        triggerMetadata: { regexPatterns: [pattern] },
+      });
+      await rule.delete();
+      return "taken";
+    } catch (error) {
+      return (error as Error).message.includes("AUTO_MODERATION_REGEX_SYNTAX")
+        ? "refused"
+        : String(error);
+    }
+  };
+  const taken = [
+    ...["(?s)a.b", "(?m)^x$", "(?-i)a", "(?is)a", "(?i)", "(?u)a", "a|"],
+    ...["\\p{M}{3,}", "\\pL", "\\p{Greek}", "\\p{Script=Greek}", "\\p{Emoji}"],
+    ...["(?P<n>a)", "(?<n>a)", "[[:alpha:]]", "[]a]", "\\Aa\\z", "\\b"],
+    ...[
+      "\\x{1F600}",
+      "\\u{1F600}",
+      "\\u1F60",
+      "\\_",
+      "\\-",
+      "\\@",
+      "\\/",
+      "}",
+      "]",
+    ],
+  ];
+  const refused = [
+    ...["\\Z", "\\h", "\\e", "\\Q", "\\cA", "[\\w-_]", "a{,3}", "{", "a{x"],
+    ...["(?#c)a", "[^]"],
+  ];
+
+  // Act
+  const answers: Record<string, string> = {};
+  for (const pattern of [...taken, ...refused])
+    answers[pattern] = await answer(pattern);
+
+  // Assert
+  expect(answers).toEqual(
+    Object.fromEntries([
+      ...taken.map((p) => [p, "taken"]),
+      ...refused.map((p) => [p, "refused"]),
+    ]),
+  );
+});
+
+it.for([
+  ["\\p{M}{3,}", "Z\u0351\u036b\u0343algo", "p{M}{3,}"],
+  ["(?s)buy.now", "buy\nnow", "buy  now"],
+  ["(?i)\\bпривет\\b", "ну Привет!", "приветствие"],
+  ["^\\w+$", "élan", "é lan"],
+])("blocks what %s matches in any alphabet", async ([pattern, hit, miss]) => {
+  // Arrange
+  const { guild, general, alice } = world();
+  mock.grantBot(Permission.ManageGuild);
+  await login([GatewayIntentBits.Guilds]);
+  await client.guilds.cache.get(guild.id)!.autoModerationRules.create({
+    ...keywordRule,
+    enabled: true,
+    triggerMetadata: { regexPatterns: [pattern!] },
+  });
+
+  // Act
+  const blocked = () => mock.as(alice).sendMessage(general, hit!);
+
+  // Assert
+  expect(blocked).toThrow("AutoMod blocked");
+  expect(mock.as(alice).sendMessage(general, miss!).content).toBe(miss);
+});
+
 it("takes a regex with an escaped backslash before a digit, and none with a backreference", async () => {
   const rules = await loginForRules();
   const rule = (pattern: string) =>
