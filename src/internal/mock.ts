@@ -3484,6 +3484,17 @@ export class DiscordMock {
           channel.recipients?.some((u) => state.closedDms.has(u.id))
         )
           return respond.error(403, 50007, "Cannot send messages to this user");
+        // Someone who shares no server with the bot, such as a member it just kicked: 50278 with this message
+        // (Discord's code table). The 403 is what bots log, not checked: it takes messaging a stranger.
+        if (
+          channel.type === ChannelType.DM &&
+          !channel.recipients?.some((u) => state.sharesGuild(u.id))
+        )
+          return respond.error(
+            403,
+            50278,
+            "Cannot send messages to this user due to having no mutual guilds",
+          );
         // topics/threads: "Sending a message will automatically unarchive the thread, unless the
         // thread has been locked by a moderator"; a locked one only unarchives with MANAGE_THREADS.
         const locked = lockedAnswer(this, channel);

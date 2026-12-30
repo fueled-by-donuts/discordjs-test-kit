@@ -685,6 +685,13 @@ export class DiscordState extends EventEmitter<{
     );
   }
 
+  /** Whether `userId` is in a server the bot is in. */
+  sharesGuild(userId: string): boolean {
+    return [...this.guilds.values()].some(
+      (g) => this.botIn(g.id) && g.members.has(userId),
+    );
+  }
+
   /** The DM channel between the bot and `userId`, created on first use. */
   dmChannel(userId: string): APIChannel {
     const existing = [...this.channels.values()].find(

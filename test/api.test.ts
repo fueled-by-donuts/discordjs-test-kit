@@ -491,6 +491,55 @@ it("lets the bot DM a member, and refuses with 50007 once they close their DMs",
   );
 });
 
+it("refuses the bot's DM to someone who left its only server in common", async () => {
+  // Arrange
+  const discord = await createDiscord();
+  const server = discord.guild("SIN");
+  const client = new Client({
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
+    ...discord.clientOptions,
+  });
+  const goodbye = new Promise((resolve, reject) =>
+    client.once(Events.GuildMemberRemove, (member) =>
+      member.send("Sorry to see you go").then(resolve, reject),
+    ),
+  );
+  await discord.start(client, { commands: [] });
+  const alice = discord.member(server, "alice");
+
+  // Act
+  discord.owner(server).kick(alice, "spam");
+
+  // Assert
+  await expect(goodbye).rejects.toMatchObject({
+    status: 403,
+    code: 50278,
+    message: "Cannot send messages to this user due to having no mutual guilds",
+  });
+  expect(discord.dms(alice)).toEqual([]);
+});
+
+it("refuses the bot's DM to a member of the server it just left", async () => {
+  // Arrange
+  const discord = await createDiscord();
+  const server = discord.guild("SIN");
+  const alice = discord.member(server, "alice");
+  const client = new Client({
+    intents: [GatewayIntentBits.Guilds],
+    ...discord.clientOptions,
+  });
+  await discord.start(client, { commands: [] });
+  const user = await client.users.fetch(alice.id);
+  await user.send("We're leaving");
+  await client.guilds.cache.get(server.id)!.leave();
+
+  // Act
+  const refused = user.send("We left");
+
+  // Assert
+  await expect(refused).rejects.toMatchObject({ code: 50278 });
+});
+
 it("names the channel and its last messages when find gives up", async () => {
   const { discord, generalChannel, alice } = await startBot();
   alice.post(generalChannel, { content: "hello" });
