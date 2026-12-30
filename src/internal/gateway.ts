@@ -45,6 +45,9 @@ export const applicationFlags = (privilegedIntents: number) =>
     ? ApplicationFlags.GatewayMessageContentLimited
     : 0);
 
+// Captured at import, before a test can fake timers.
+const realSetImmediate = globalThis.setImmediate;
+
 interface Session {
   id: string;
   intents: number;
@@ -54,6 +57,8 @@ interface Session {
   socket: WebSocket | null;
   /** Dispatches emitted while the socket was down, replayed on RESUME like Discord does. */
   missed: unknown[];
+  /** Dispatches waiting for the bot to read READY. */
+  held?: unknown[] | undefined;
 }
 
 /**
@@ -207,6 +212,7 @@ export class Gateway {
               flags: applicationFlags(this.options.privilegedIntents),
             },
           });
+          this.afterReady(session);
           // gateway-events#guild-create, scenario 1: "Guilds that are unavailable due to an outage
           // will send a Guild Delete event."
           for (const guild of guilds)
@@ -416,8 +422,28 @@ export class Gateway {
   private send(session: Session, t: string, d: unknown) {
     const payload = { op: GatewayOpcodes.Dispatch, t, s: ++session.seq, d };
     this.options.onDispatch?.(t, d);
-    if (session.socket) this.write(session.socket, payload);
+    if (session.held) session.held.push(payload);
+    else if (session.socket) this.write(session.socket, payload);
     else session.missed.push(payload);
+  }
+
+  /**
+   * Holds what follows READY until the bot has read READY. The guilds come after it, "lazily"
+   * (events/gateway-events#ready), so on Discord `client.login()` resolves before `clientReady`: written
+   * together they are read together, and a `clientReady` handler runs before the code after `login()`.
+   */
+  private afterReady(session: Session) {
+    session.held = [];
+    // One turn may end before the socket is read; the second starts after it was.
+    realSetImmediate(() =>
+      realSetImmediate(() => {
+        const held = session.held!;
+        session.held = undefined;
+        for (const payload of held)
+          if (session.socket) this.write(session.socket, payload);
+          else session.missed.push(payload);
+      }),
+    );
   }
 
   /** Sockets that asked for zlib-stream transport compression, each with its own deflate context. */
