@@ -2212,7 +2212,16 @@ export class DiscordMock {
 
   // Discord's docs, resources/message#message-object-message-flags: an EPHEMERAL message "is only
   // visible to the user who invoked the Interaction", so nobody else can use its components.
-  private requireVisibleTo(user: APIUser, message: APIMessage) {
+  private requireVisibleTo(user: APIUser, message: APIMessage | undefined) {
+    // Plain JavaScript, or a `!` on a message that isn't there.
+    if (!message)
+      throw new Error(
+        `discordjs-test-kit: ${user.username} was given no message to act on: it's ${message}. Wait for it with discord.waitForMessage(channel, text)`,
+      );
+    if (!this.state.find(message))
+      throw new Error(
+        `discordjs-test-kit: ${user.username} can't see ${shown(message)}: it was deleted`,
+      );
     if (
       (message.flags ?? 0) & MessageFlags.Ephemeral &&
       message.interaction_metadata?.user.id !== user.id

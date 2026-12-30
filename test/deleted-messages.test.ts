@@ -204,3 +204,25 @@ it.for<[string, number, (interaction: ButtonInteraction) => Promise<unknown>]>([
   // Assert
   expect(refused).toEqual([code]);
 });
+
+it("won't let a member click a message the bot deleted", async () => {
+  // Arrange
+  const { alice, menu, ticket, discord } = await world(async (interaction) => {
+    if (interaction.isButton()) {
+      await interaction.deferUpdate();
+      await interaction.deleteReply();
+    }
+  });
+  await alice.click(menu, "Close");
+  const onNothing = discord.messages(ticket).at(-1);
+
+  // Act
+  const again = alice.click(menu, "Close");
+  const nothing = alice.click(onNothing!, "Close");
+
+  // Assert
+  await expect(again).rejects.toThrow(`Alice can't see "Menu": it was deleted`);
+  await expect(nothing).rejects.toThrow(
+    "Alice was given no message to act on: it's undefined. Wait for it with discord.waitForMessage",
+  );
+});
