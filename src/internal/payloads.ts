@@ -74,6 +74,7 @@ export function computePermissions(
 export const featuresOf = (guild: GuildRecord): GuildFeature[] => [
   ...(guild.community ? [GuildFeature.Community] : []),
   ...(guild.gradientRoles ? [GuildFeature.EnhancedRoleColors] : []),
+  ...(guild.welcomeScreen?.enabled ? [GuildFeature.WelcomeScreenEnabled] : []),
 ];
 
 /** The guild object (resources/guild#guild-object): what REST answers and GUILD_UPDATE carries. */
@@ -107,7 +108,7 @@ export function guildPayload(guild: GuildRecord) {
     max_video_channel_users: 25,
     max_stage_video_channel_users: 50,
     hub_type: null,
-    incidents_data: null,
+    incidents_data: guild.incidents,
   };
 }
 

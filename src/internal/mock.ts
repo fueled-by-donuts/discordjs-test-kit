@@ -827,6 +827,11 @@ export class DiscordMock {
       throw new Error(
         `discordjs-test-kit: ${guild.name} has no invite ${code}; it may be used up or deleted`,
       );
+    const { invites_disabled_until: paused } = guild.incidents ?? {};
+    if (paused && Date.parse(paused) > Date.now())
+      throw new Error(
+        `discordjs-test-kit: ${user.username} can't join ${guild.name}: its invites are paused until ${paused}`,
+      );
     invite.uses += 1;
     const member = this.addMember(guild, user, opts);
     if (invite.max_uses !== 0 && invite.uses >= invite.max_uses)

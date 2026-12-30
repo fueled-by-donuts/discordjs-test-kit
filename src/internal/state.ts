@@ -3,6 +3,9 @@ import {
   ApplicationCommandOptionType,
   ApplicationCommandType,
   ChannelType,
+  GuildOnboardingMode,
+  type APIGuildOnboarding,
+  type APIGuildWelcomeScreen,
   type APIApplicationRoleConnectionMetadata,
   type APIApplicationCommand,
   type APIApplicationCommandOption,
@@ -163,6 +166,16 @@ export interface GuildSettings {
   premium_progress_bar_enabled?: boolean;
 }
 
+/** resources/guild#incidents-data-object. */
+export interface Incidents {
+  invites_disabled_until: string | null;
+  dms_disabled_until: string | null;
+  lockdown_duration_hours: null;
+}
+
+export type WelcomeScreen = APIGuildWelcomeScreen & { enabled: boolean };
+export type Onboarding = Omit<APIGuildOnboarding, "guild_id">;
+
 export interface GuildRecord {
   id: string;
   name: string;
@@ -184,6 +197,13 @@ export interface GuildRecord {
   settings: Required<GuildSettings>;
   /** The widget settings; disabled with no invite channel until changed (inferred, not checked). */
   widget: { enabled: boolean; channel_id: string | null };
+  /** Until when invites and DMs are paused; null until a bot first says. */
+  incidents: Incidents | null;
+  /** What a new member is shown first, on a Community server that has it. */
+  welcomeScreen: WelcomeScreen | undefined;
+  onboarding: Onboarding;
+  /** The integration each bot came with, by the bot's id. */
+  integrationIds: Map<string, string>;
   /** When members were last seen, by user id; a member not listed was seen just now. */
   lastSeen: Map<string, number>;
   /** What the bot says about itself in this guild; only editing itself shows it. */
@@ -354,6 +374,15 @@ export class DiscordState extends EventEmitter<{
       emojis: new Map(),
       stickers: new Map(),
       soundboardSounds: new Map(),
+      incidents: null,
+      welcomeScreen: undefined,
+      onboarding: {
+        prompts: [],
+        default_channel_ids: [],
+        enabled: false,
+        mode: GuildOnboardingMode.OnboardingDefault,
+      },
+      integrationIds: new Map(),
       settings: {
         icon: null,
         verification_level: 0,
