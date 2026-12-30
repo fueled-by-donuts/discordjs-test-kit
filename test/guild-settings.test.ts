@@ -165,7 +165,7 @@ it("pauses invites and DMs for up to a day", async () => {
   );
   await guild.setIncidentActions({ invitesDisabledUntil: null });
   expect(discord.member(server, "alice", { invite }).name).toBe("alice");
-  // The gateway's record has five fields where the answer above has three, and it outlives the pause.
+  // The gateway's record has five fields where the answer above has three. Ending the pause empties it.
   await expect
     .poll(() => sent.at(-1))
     .toEqual({
