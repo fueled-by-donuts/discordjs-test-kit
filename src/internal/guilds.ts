@@ -18,6 +18,7 @@ import {
   computePermissions,
   featuresOf,
   guildPayload,
+  guildUpdatePayload,
   Permission,
 } from "./payloads.js";
 import { respond, type RestHandler } from "./rest.js";
@@ -170,7 +171,7 @@ export function registerGuildRoutes(
       mock.gateway.dispatch(
         GatewayDispatchEvents.GuildUpdate,
         {
-          ...guildPayload(guild!),
+          ...guildUpdatePayload(guild!),
           ...widgetFields(guild!),
           guild_id: guild!.id,
         },

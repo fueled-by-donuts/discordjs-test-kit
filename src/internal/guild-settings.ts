@@ -16,7 +16,11 @@ import {
   tooLong,
 } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
-import { computePermissions, guildPayload, Permission } from "./payloads.js";
+import {
+  computePermissions,
+  guildUpdatePayload,
+  Permission,
+} from "./payloads.js";
 import { respond, type RestHandler, type RestRequest } from "./rest.js";
 import { isoDate } from "./scheduled-events.js";
 import { snowflake } from "./snowflake.js";
@@ -88,7 +92,7 @@ export function registerGuildSettingsRoutes(
   const announce = (guild: GuildRecord) =>
     mock.gateway.dispatch(
       GatewayDispatchEvents.GuildUpdate,
-      guildPayload(guild),
+      guildUpdatePayload(guild),
       GatewayIntentBits.Guilds,
     );
   const inGuild = (guild: GuildRecord, channelIds: string[]) =>

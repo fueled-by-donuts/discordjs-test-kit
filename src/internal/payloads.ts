@@ -77,7 +77,7 @@ export const featuresOf = (guild: GuildRecord): GuildFeature[] => [
   ...(guild.welcomeScreen?.enabled ? [GuildFeature.WelcomeScreenEnabled] : []),
 ];
 
-/** The guild object (resources/guild#guild-object): what REST answers and GUILD_UPDATE carries. */
+/** The guild object (resources/guild#guild-object), as REST answers it. */
 export function guildPayload(guild: GuildRecord) {
   return {
     id: guild.id,
@@ -112,6 +112,23 @@ export function guildPayload(guild: GuildRecord) {
   };
 }
 
+/**
+ * `incidents_data` as the gateway sends it: with two fields REST leaves out (test guild, 2026-12-30,
+ * GUILD_UPDATE). Nothing in the kit detects a raid or DM spam, so they stay null.
+ */
+const sentIncidents = ({ incidents }: GuildRecord) =>
+  incidents && {
+    ...incidents,
+    raid_detected_at: null,
+    dm_spam_detected_at: null,
+  };
+
+/** What GUILD_UPDATE carries. */
+export const guildUpdatePayload = (guild: GuildRecord) => ({
+  ...guildPayload(guild),
+  incidents_data: sentIncidents(guild),
+});
+
 /** The presences of those of `userIds` who are online. */
 export const onlinePresences = (
   state: DiscordState,
@@ -142,7 +159,7 @@ export function guildCreatePayload(
           ...voiceStates.map((v) => guild.members.get(v.user_id)!),
         ];
   // REST answers a null `max_presences`, GUILD_CREATE has none (contract run).
-  const { max_presences: _max, ...sent } = guildPayload(guild);
+  const { max_presences: _max, ...sent } = guildUpdatePayload(guild);
   return {
     ...sent,
     // GUILD_CREATE's roles have no `description`, though REST's do (seen in the contract run).

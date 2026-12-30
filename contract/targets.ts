@@ -138,6 +138,13 @@ export async function mockTarget(
   // kit's least-privilege World (Create Events, Create Expressions, Change Nickname, threads,
   // polls, ...), so the contract world copies it exactly.
   guild.roles.get(guild.id)!.permissions = TEST_GUILD_EVERYONE;
+  // Invites were paused on the test guild once (2026-12-30), and Discord keeps the record after they
+  // open again.
+  guild.incidents = {
+    invites_disabled_until: null,
+    dms_disabled_until: null,
+    lockdown_duration_hours: null,
+  };
   const dispatches: Target["dispatches"] = [];
   const client = await connect(mock.token, mock.apiUrl, dispatches, intents);
   return {

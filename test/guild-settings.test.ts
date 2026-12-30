@@ -2,6 +2,8 @@ import { once } from "node:events";
 import {
   Client,
   Events,
+  GatewayDispatchEvents,
+  type GatewayDispatchPayload,
   GatewayIntentBits,
   GuildFeature,
   GuildOnboardingPromptType,
@@ -137,6 +139,11 @@ it("pauses invites and DMs for up to a day", async () => {
       invitesDisabledUntil: new Date(Date.now() + hours * 3_600_000),
     });
   const updated = once(client, Events.GuildUpdate);
+  const sent: unknown[] = [];
+  client.on(Events.Raw, (packet: GatewayDispatchPayload) => {
+    if (packet.t === GatewayDispatchEvents.GuildUpdate)
+      sent.push(packet.d.incidents_data);
+  });
 
   // Act
   const paused = await pause(2);
@@ -158,6 +165,16 @@ it("pauses invites and DMs for up to a day", async () => {
   );
   await guild.setIncidentActions({ invitesDisabledUntil: null });
   expect(discord.member(server, "alice", { invite }).name).toBe("alice");
+  // The gateway's record has five fields where the answer above has three, and it outlives the pause.
+  await expect
+    .poll(() => sent.at(-1))
+    .toEqual({
+      invites_disabled_until: null,
+      dms_disabled_until: null,
+      lockdown_duration_hours: null,
+      raid_detected_at: null,
+      dm_spam_detected_at: null,
+    });
 });
 
 it("sets a Community server's welcome screen, and refuses another server one", async () => {

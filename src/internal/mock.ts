@@ -109,7 +109,7 @@ import { registerMonetizationRoutes } from "./monetization.js";
 import {
   ALL_PERMISSIONS,
   computePermissions,
-  guildPayload,
+  guildUpdatePayload,
   interactionMember,
   Permission,
   withoutContent,
@@ -920,7 +920,7 @@ export class DiscordMock {
     if (this.state.botIn(guild.id))
       this.gateway.dispatch(
         GatewayDispatchEvents.GuildUpdate,
-        guildPayload(guild),
+        guildUpdatePayload(guild),
         GatewayIntentBits.Guilds,
       );
   }
