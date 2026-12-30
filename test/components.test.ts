@@ -367,3 +367,40 @@ it("refuses Components V2 sent without their flag", async () => {
   await sent.edit({ components });
   mock.assertNoUnhandledRequests();
 });
+
+it("reads a button's style sent as text", async () => {
+  // Arrange
+  const guild = mock.createGuild("g");
+  const general = mock.createTextChannel(guild, "general");
+  client = new Client({
+    intents: [GatewayIntentBits.Guilds],
+    ...mock.clientOptions,
+  });
+  const ready = once(client, Events.ClientReady);
+  await client.login(mock.token);
+  await ready;
+  const channel = client.channels.cache.get(general.id) as TextChannel;
+  const send = (style: string) =>
+    channel.send({
+      content: "Links",
+      components: [
+        {
+          type: 1,
+          components: [
+            { type: 2, label: "Site", url: "https://example.com", style },
+          ],
+        } as never,
+      ],
+    });
+
+  // Act
+  const sent = await send("5");
+
+  // Assert
+  expect(sent.components[0]!.toJSON()).toMatchObject({
+    components: [{ style: ButtonStyle.Link, url: "https://example.com" }],
+  });
+  await expect(send("link")).rejects.toThrow(
+    'style[NUMBER_TYPE_COERCE]: Value "link" is not int32.',
+  );
+});

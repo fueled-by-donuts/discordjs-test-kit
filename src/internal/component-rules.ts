@@ -84,9 +84,17 @@ function buttonShape(path: Path, button: Fields): Problem[] {
   return [
     ...(style == null
       ? [{ path: [...path, "style"], ...REQUIRED }]
-      : ButtonStyle[Number(style)]
-        ? []
-        : [notInEnum([...path, "style"], style)]),
+      : /\D/.test(String(style))
+        ? [
+            {
+              path: [...path, "style"],
+              code: "NUMBER_TYPE_COERCE",
+              message: `Value "${style}" is not int32.`,
+            },
+          ]
+        : ButtonStyle[Number(style)]
+          ? []
+          : [notInEnum([...path, "style"], style)]),
     ...tooLong([...path, "label"], label, 80),
     ...customId(path, button.custom_id),
     ...(url ? tooLong([...path, "url"], url, 512) : []),
@@ -285,7 +293,9 @@ const emojiProblems = (path: Path, emoji: unknown): Problem[] =>
     : [];
 
 function buttonMeaning(path: Path, button: Fields): Problem[] {
-  const { style, label, emoji, url, custom_id: id } = button;
+  const { label, emoji, url, custom_id: id } = button;
+  // Discord reads the text "5" as 5 (test guild, 2026-12-30).
+  const style = Number(button.style);
   const problems = emojiProblems(path, emoji);
   // Its SKU is taken as it comes: the World has none, so it can't tell which are published.
   if (style === ButtonStyle.Premium) {
@@ -482,7 +492,10 @@ export function componentMeaning(components: unknown, v2: boolean): Problem[] {
   return problems.length ? problems : fit(list);
 }
 
-/** `components` as Discord keeps them: a number as its text, and no spaces around one but a custom id. */
+/**
+ * `components` as Discord keeps them: a number as its text, no spaces around one but a custom id, and
+ * a button's style as a number.
+ */
 export function componentTexts<T>(components: T): T {
   if (Array.isArray(components)) return components.map(componentTexts) as T;
   if (!isObject(components)) return components;
@@ -493,6 +506,8 @@ export function componentTexts<T>(components: T): T {
       if (field === "custom_id" && isText(value)) return [field, String(value)];
       if (TEXTS.includes(field) && isText(value))
         return [field, String(value).trim()];
+      if (field === "style" && /^\d+$/.test(String(value)))
+        return [field, Number(value)];
       return [field, NESTING.includes(field) ? componentTexts(value) : value];
     }),
   ) as T;
