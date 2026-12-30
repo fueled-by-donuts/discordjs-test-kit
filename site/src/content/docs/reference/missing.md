@@ -3,7 +3,7 @@ title: What's missing
 description: The routes, events and fields of Discord's API the kit doesn't cover yet.
 ---
 
-At 0.12.0 the kit's tests reach 197 of the 213 REST routes a bot can call, and 67 of the 79 gateway events. If your bot calls a route the kit doesn't support, the test fails and names the route. A covered route can still lack a [field](#fields): when your bot sends one, the test fails and names the field.
+The kit's tests reach 198 of the 213 REST routes a bot can call, and 67 of the 79 gateway events. If your bot calls a route the kit doesn't support, the test fails and names the route. A covered route can still lack a [field](#fields): when your bot sends one, the test fails and names the field.
 
 Only calls a test makes through discord.js count. A route the kit answers but no test calls is listed here as missing. Another 15 routes need a user or OAuth2 token, which a bot doesn't have, so they're left out of the 213.
 
@@ -13,7 +13,7 @@ Only calls a test makes through discord.js count. A route the kit answers but no
 - **Server integrations** such as Twitch and YouTube: their events.
 - **Lists Discord fills in.** Sticker packs. The kit would have to make up their contents. The bot can send Discord's own stickers, but not fetch one with `client.fetchSticker(id)`.
 - **App identities.** Application identities and activity instances.
-- **Also:** group DM members, message search, invite target users, GitHub- and Slack-compatible webhooks, the soundboard sounds update event and `RATE_LIMITED`.
+- **Also:** group DM members, invite target users, GitHub- and Slack-compatible webhooks, the soundboard sounds update event and `RATE_LIMITED`.
 - The welcome messages and boost messages Discord itself posts in the system channel.
 - discord.js partials.
 
@@ -57,19 +57,20 @@ Any field that isn't listed fails the test.
 | Create a scheduled event  | All but `recurrence_rule`                                                                                                                                                                                                                                                                                                      |
 | Edit a scheduled event    | `name`, `description`, `status`, `scheduled_start_time`, `scheduled_end_time`, `entity_type`, `channel_id`, `entity_metadata`, `privacy_level`, `image`                                                                                                                                                                        |
 
-Some values aren't covered either, such as a stage's scheduled event. [Discord rules the kit enforces](/reference/discord-rules/) names them by area, as "not supported".
+Some values aren't covered either, such as an event that repeats. [Discord rules the kit enforces](/reference/discord-rules/) names them by area, as "not supported".
+
+A search for messages doesn't take `embed_type` or `embed_provider`, and doesn't sort by relevance.
 
 ## Every route and event
 
 Each `:` stands for an id or a token.
 
-### REST routes (16)
+### REST routes (15)
 
 - `DELETE /channels/:/recipients/:`
 - `GET /applications/:/activity-instances/:`
 - `GET /applications/:/application-identities/:/:`
 - `GET /applications/:/users/:/identities/:/profile`
-- `GET /guilds/:/messages/search`
 - `GET /invites/:/target-users`
 - `GET /invites/:/target-users/job-status`
 - `GET /sticker-packs`
