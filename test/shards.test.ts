@@ -24,7 +24,7 @@ import {
 } from "vitest";
 import { createDiscord, type Discord, Permission } from "../src/index.js";
 import { createDiscordMock, type DiscordMock } from "../src/internal/mock.js";
-import { snowflake } from "../src/internal/snowflake.js";
+import { shardOf, snowflake } from "../src/internal/snowflake.js";
 
 type ShardOptions = Pick<ClientOptions, "shards" | "shardCount">;
 
@@ -417,11 +417,13 @@ describe("setting it up wrong", () => {
 
   it("asks how many shards there are when the bot runs more than 16", async () => {
     const discord = await createDiscord();
-    discord.guild("Second", { shard: 1 });
-    const client = shardedClient(discord, { shardCount: 17 });
+    const second = discord.guild("Second", { shard: 1 });
+    // Its id is on shard 1 of 17 by chance for 12 minutes in every 17 times 12.
+    const shardCount = [17, 19].find((n) => shardOf(second.id, n) !== 1)!;
+    const client = shardedClient(discord, { shardCount });
 
     await expect(discord.start(client)).rejects.toThrow(
-      "createDiscord({ shards: 17 })",
+      `createDiscord({ shards: ${shardCount} })`,
     );
   });
 
