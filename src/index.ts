@@ -394,7 +394,8 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
    */
   closeDMs(): void;
   /**
-   * Sets their status, and what they're doing if `activity` is given. The bot hears
+   * Sets their status, and what they're doing if `activity` is given, or `activities` for several
+   * things at once. The bot hears
    * `presenceUpdate` in each server they share, with the GuildPresences intent. Everyone starts
    * offline.
    * @example alice.setPresence({ status: "online", activity: { name: "Diablo II", type: ActivityType.Playing } });

@@ -17,9 +17,25 @@ import type { DiscordMock } from "./mock.js";
 
 export type PresenceStatus = "online" | "idle" | "dnd" | "offline";
 
+/** Something a member is doing, as their profile shows it. */
+export interface ActivityInput {
+  /** The game, song or stream. Discord calls a custom status "Custom Status" and puts its text in `state`. */
+  name: string;
+  type: ActivityType;
+  /** The first line under the name, such as a song's title. */
+  details?: string | undefined;
+  /** The second line, such as a song's artist, or a custom status's text. */
+  state?: string | undefined;
+  /** Where a stream is watched. */
+  url?: string | undefined;
+}
+
 export interface PresenceInput {
   status: PresenceStatus;
-  activity?: { name: string; type: ActivityType } | undefined;
+  /** What they're doing. */
+  activity?: ActivityInput | undefined;
+  /** For someone doing several things at once, such as a game and a custom status. */
+  activities?: ActivityInput[] | undefined;
 }
 
 /**
@@ -32,13 +48,13 @@ export function setPresence(
   input: PresenceInput,
 ) {
   const offline = input.status === "offline";
+  const doing = input.activities ?? (input.activity ? [input.activity] : []);
   const presence = {
     user: { id: user.id },
     status: input.status as PresenceUpdateStatus,
-    activities:
-      input.activity && !offline
-        ? [{ ...input.activity, created_at: Date.now() }]
-        : [],
+    activities: offline
+      ? []
+      : doing.map((activity) => ({ ...activity, created_at: Date.now() })),
     client_status: offline ? {} : { desktop: input.status },
   } as Omit<GatewayPresenceUpdate, "guild_id">;
   mock.state.presences.set(user.id, presence);
