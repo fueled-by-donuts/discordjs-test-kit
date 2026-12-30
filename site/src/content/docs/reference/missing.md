@@ -13,7 +13,7 @@ Only calls a test makes through discord.js count. A route the kit answers but no
 - **Server integrations** such as Twitch and YouTube: their events.
 - **Lists Discord fills in.** Sticker packs. The kit would have to make up their contents. The bot can send Discord's own stickers, but not fetch one with `client.fetchSticker(id)`.
 - **App identities.** Application identities and activity instances.
-- **Also:** group DM members, message search, invite target users, GitHub- and Slack-compatible webhooks, the soundboard sounds update event, `CHANNEL_INFO` and `RATE_LIMITED`.
+- **Also:** group DM members, message search, invite target users, GitHub- and Slack-compatible webhooks, the soundboard sounds update event and `RATE_LIMITED`.
 - The welcome messages and boost messages Discord itself posts in the system channel.
 - discord.js partials.
 
@@ -82,9 +82,8 @@ Each `:` stands for an id or a token.
 - `PUT /channels/:/recipients/:`
 - `PUT /invites/:/target-users`
 
-### Gateway events (13)
+### Gateway events (12)
 
-- `CHANNEL_INFO`
 - `ENTITLEMENT_CREATE`
 - `ENTITLEMENT_DELETE`
 - `ENTITLEMENT_UPDATE`

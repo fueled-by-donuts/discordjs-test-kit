@@ -128,7 +128,7 @@ The share of Discord's API the kit's tests reach at each release, counting the R
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/coverage-dark.svg">
-  <img alt="Coverage by release. REST routes: 93 of 213 at 0.1.0, 155 at 0.4.0, 165 at 0.6.0, 197 at 0.7.0. Gateway events: 51 of 79 at 0.1.0, 63 at 0.4.0, 64 at 0.6.0, 66 at 0.7.0." src="docs/img/coverage-light.svg">
+  <img alt="Coverage by release. REST routes: 93 of 213 at 0.1.0, 155 at 0.4.0, 165 at 0.6.0, 197 from 0.7.0 to 0.12.0. Gateway events: 51 of 79 at 0.1.0, 63 at 0.4.0, 64 at 0.6.0, 66 at 0.7.0, 67 from 0.10.0 to 0.12.0." src="docs/img/coverage-light.svg">
 </picture>
 
 ## Docs

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" width="760" height="300" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">
-<title>Discord API coverage by release: REST 93 to 197 of 213 routes, gateway 51 to 66 of 79 events</title>
+<title>Discord API coverage by release: REST 93 to 197 of 213 routes, gateway 51 to 67 of 79 events</title>
 <line x1="48" x2="550" y1="250.0" y2="250.0" stroke="#3d444d" stroke-width="1"/>
 <text x="40" y="254.0" font-size="12" fill="#9198a1" text-anchor="end">0%</text>
 <line x1="48" x2="550" y1="192.5" y2="192.5" stroke="#30363d" stroke-width="1"/>
@@ -10,36 +10,56 @@
 <text x="40" y="81.5" font-size="12" fill="#9198a1" text-anchor="end">75%</text>
 <line x1="48" x2="550" y1="20.0" y2="20.0" stroke="#30363d" stroke-width="1"/>
 <text x="40" y="24.0" font-size="12" fill="#9198a1" text-anchor="end">100%</text>
-<text x="72.0" y="270" font-size="13" font-weight="600" fill="#e6edf3" text-anchor="middle">0.1.0</text>
-<text x="72.0" y="287" font-size="11.5" fill="#9198a1" text-anchor="middle">Nov 18</text>
-<text x="151.7" y="270" font-size="13" font-weight="600" fill="#e6edf3" text-anchor="middle">0.2.0</text>
-<text x="151.7" y="287" font-size="11.5" fill="#9198a1" text-anchor="middle">Nov 18</text>
-<text x="231.3" y="270" font-size="13" font-weight="600" fill="#e6edf3" text-anchor="middle">0.3.0</text>
-<text x="231.3" y="287" font-size="11.5" fill="#9198a1" text-anchor="middle">Nov 19</text>
-<text x="311.0" y="270" font-size="13" font-weight="600" fill="#e6edf3" text-anchor="middle">0.4.0</text>
-<text x="311.0" y="287" font-size="11.5" fill="#9198a1" text-anchor="middle">Nov 19</text>
-<text x="390.7" y="270" font-size="13" font-weight="600" fill="#e6edf3" text-anchor="middle">0.5.0</text>
-<text x="390.7" y="287" font-size="11.5" fill="#9198a1" text-anchor="middle">Nov 22</text>
-<text x="470.3" y="270" font-size="13" font-weight="600" fill="#e6edf3" text-anchor="middle">0.6.0</text>
-<text x="470.3" y="287" font-size="11.5" fill="#9198a1" text-anchor="middle">Nov 23</text>
-<text x="550.0" y="270" font-size="13" font-weight="600" fill="#e6edf3" text-anchor="middle">0.7.0</text>
-<text x="550.0" y="287" font-size="11.5" fill="#9198a1" text-anchor="middle">Dec 10</text>
-<polyline points="72.0,101.5 151.7,101.5 231.3,101.5 311.0,66.6 390.7,63.7 470.3,63.7 550.0,57.8" fill="none" stroke="#e8743f" stroke-width="2" stroke-linejoin="round"/>
+<text x="72.0" y="270" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="middle">0.1.0</text>
+<text x="72.0" y="287" font-size="11" fill="#9198a1" text-anchor="middle">Nov 18</text>
+<text x="115.5" y="270" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="middle">0.2.0</text>
+<text x="115.5" y="287" font-size="11" fill="#9198a1" text-anchor="middle">Nov 18</text>
+<text x="158.9" y="270" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="middle">0.3.0</text>
+<text x="158.9" y="287" font-size="11" fill="#9198a1" text-anchor="middle">Nov 19</text>
+<text x="202.4" y="270" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="middle">0.4.0</text>
+<text x="202.4" y="287" font-size="11" fill="#9198a1" text-anchor="middle">Nov 19</text>
+<text x="245.8" y="270" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="middle">0.5.0</text>
+<text x="245.8" y="287" font-size="11" fill="#9198a1" text-anchor="middle">Nov 22</text>
+<text x="289.3" y="270" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="middle">0.6.0</text>
+<text x="289.3" y="287" font-size="11" fill="#9198a1" text-anchor="middle">Nov 23</text>
+<text x="332.7" y="270" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="middle">0.7.0</text>
+<text x="332.7" y="287" font-size="11" fill="#9198a1" text-anchor="middle">Dec 10</text>
+<text x="376.2" y="270" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="middle">0.8.0</text>
+<text x="376.2" y="287" font-size="11" fill="#9198a1" text-anchor="middle">Dec 27</text>
+<text x="419.6" y="270" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="middle">0.9.0</text>
+<text x="419.6" y="287" font-size="11" fill="#9198a1" text-anchor="middle">Dec 27</text>
+<text x="463.1" y="270" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="middle">0.10.0</text>
+<text x="463.1" y="287" font-size="11" fill="#9198a1" text-anchor="middle">Dec 29</text>
+<text x="506.5" y="270" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="middle">0.11.0</text>
+<text x="506.5" y="287" font-size="11" fill="#9198a1" text-anchor="middle">Dec 29</text>
+<text x="550.0" y="270" font-size="12" font-weight="600" fill="#e6edf3" text-anchor="middle">0.12.0</text>
+<text x="550.0" y="287" font-size="11" fill="#9198a1" text-anchor="middle">Dec 29</text>
+<polyline points="72.0,101.5 115.5,101.5 158.9,101.5 202.4,66.6 245.8,63.7 289.3,63.7 332.7,57.8 376.2,57.8 419.6,57.8 463.1,54.9 506.5,54.9 550.0,54.9" fill="none" stroke="#e8743f" stroke-width="2" stroke-linejoin="round"/>
 <circle cx="72.0" cy="101.5" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
-<circle cx="151.7" cy="101.5" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
-<circle cx="231.3" cy="101.5" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
-<circle cx="311.0" cy="66.6" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
-<circle cx="390.7" cy="63.7" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
-<circle cx="470.3" cy="63.7" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
-<circle cx="550.0" cy="57.8" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
-<text x="562.0" y="71.8" font-size="13" fill="#e6edf3"><tspan font-weight="600">Gateway events</tspan> 66/79 (84%)</text>
-<polyline points="72.0,149.6 151.7,146.3 231.3,146.3 311.0,82.6 390.7,71.8 470.3,71.8 550.0,37.3" fill="none" stroke="#4c94ec" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="115.5" cy="101.5" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
+<circle cx="158.9" cy="101.5" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
+<circle cx="202.4" cy="66.6" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
+<circle cx="245.8" cy="63.7" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
+<circle cx="289.3" cy="63.7" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
+<circle cx="332.7" cy="57.8" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
+<circle cx="376.2" cy="57.8" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
+<circle cx="419.6" cy="57.8" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
+<circle cx="463.1" cy="54.9" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
+<circle cx="506.5" cy="54.9" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
+<circle cx="550.0" cy="54.9" r="4.5" fill="#e8743f" stroke="#0d1117" stroke-width="2"/>
+<text x="562.0" y="68.9" font-size="13" fill="#e6edf3"><tspan font-weight="600">Gateway events</tspan> 67/79 (85%)</text>
+<polyline points="72.0,149.6 115.5,146.3 158.9,146.3 202.4,82.6 245.8,71.8 289.3,71.8 332.7,37.3 376.2,37.3 419.6,37.3 463.1,37.3 506.5,37.3 550.0,37.3" fill="none" stroke="#4c94ec" stroke-width="2" stroke-linejoin="round"/>
 <circle cx="72.0" cy="149.6" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
-<circle cx="151.7" cy="146.3" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
-<circle cx="231.3" cy="146.3" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
-<circle cx="311.0" cy="82.6" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
-<circle cx="390.7" cy="71.8" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
-<circle cx="470.3" cy="71.8" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
+<circle cx="115.5" cy="146.3" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
+<circle cx="158.9" cy="146.3" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
+<circle cx="202.4" cy="82.6" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
+<circle cx="245.8" cy="71.8" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
+<circle cx="289.3" cy="71.8" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
+<circle cx="332.7" cy="37.3" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
+<circle cx="376.2" cy="37.3" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
+<circle cx="419.6" cy="37.3" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
+<circle cx="463.1" cy="37.3" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
+<circle cx="506.5" cy="37.3" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
 <circle cx="550.0" cy="37.3" r="4.5" fill="#4c94ec" stroke="#0d1117" stroke-width="2"/>
 <text x="562.0" y="31.3" font-size="13" fill="#e6edf3"><tspan font-weight="600">REST routes</tspan> 197/213 (92%)</text>
 </svg>
