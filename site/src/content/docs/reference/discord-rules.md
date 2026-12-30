@@ -568,17 +568,26 @@ Most of this is checked nightly.
 
 ## Audit log
 
-- These are logged, whether the bot or a moderator (`kick`, `ban`, `giveRole`, `editRole`, `moveRole`) does them:
+- These are logged, whether the bot or a member (`kick`, `ban`, `giveRole`, `createChannel`, `deleteRole` and the like) does them:
+  - channels created, edited, moved and deleted, and each overwrite added, changed or removed
+  - threads created, edited and deleted. One that Discord archives for inactivity isn't
+  - roles created and deleted
+  - webhooks created, edited and deleted
+  - invites created and deleted
+  - pins and unpins
+  - moving or disconnecting someone in voice
   - kicks, bans and unbans
   - member updates: nickname, timeout, mute and deafen
   - a member's role changes (`$add` and `$remove`)
   - role edits and moves
-  - deleting someone else's message, and bulk deletes
+  - a member deleting someone else's message, and bulk deletes. A single message the bot deletes isn't logged
 - An entry carries the `X-Audit-Log-Reason`.
 - Reading the log needs View Audit Log. It takes `user_id`, `action_type`, `before`, `after` and `limit`.
 - Entries come newest first, or oldest first with `after`.
 - `GUILD_AUDIT_LOG_ENTRY_CREATE` goes to a bot with View Audit Log and `GUILD_MODERATION`.
-- Merging entries, voice moves and every action type not named on this page aren't logged yet.
+- Message deletes, voice moves and disconnects, and channel and role moves merge: when the same person repeats one within five minutes, the first entry's `count` goes up, it keeps its reason, and the bot hears no new event. Five minutes is inferred.
+- Which fields an entry's `changes` list is inferred.
+- What the test sets up itself (`discord.textChannel`, `discord.deny`, `discord.role`) isn't logged. Neither is any action type not named on this page.
 
 ## Gateway
 

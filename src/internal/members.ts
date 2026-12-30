@@ -3,6 +3,7 @@ import {
   ChannelType,
   GatewayDispatchEvents,
   GatewayIntentBits,
+  type APIAuditLogEntry,
   type APIBan,
   type APIGuildMember,
   type APIRole,
@@ -31,7 +32,6 @@ import {
   type RestResponse,
 } from "./rest.js";
 import {
-  announceRole,
   canHandOut,
   canReach,
   compareRoles,
@@ -42,6 +42,8 @@ import {
   rankedRoles,
   roleDiff,
   setMemberRole,
+  addRole,
+  deleteRole,
 } from "./roles.js";
 import { snowflake } from "./snowflake.js";
 import type { GuildRecord } from "./state.js";
@@ -383,7 +385,20 @@ export function registerMemberRoutes(
         void sendVoiceServer(mock, guild).catch((error: Error) =>
           mock.rest.gap(error.message),
         );
-      // A move or disconnect is MEMBER_MOVE or MEMBER_DISCONNECT, which merge; not recorded yet.
+      // Neither names who was moved. The bot moving itself isn't logged (inferred, not checked).
+      if (moves && userId !== bot)
+        recordAudit(mock, guild, {
+          action_type: target
+            ? AuditLogEvent.MemberMove
+            : AuditLogEvent.MemberDisconnect,
+          user_id: bot,
+          target_id: null,
+          options: {
+            count: "1",
+            ...(target ? { channel_id: target } : {}),
+          } as APIAuditLogEntry["options"],
+          reason,
+        });
       if (memberChanges.length > 0)
         recordAudit(mock, guild, {
           action_type: AuditLogEvent.MemberUpdate,
@@ -842,10 +857,7 @@ export function registerMemberRoutes(
         permissions: String(body.permissions ?? everyone.permissions),
         position: 1,
       };
-      guild.roles.set(role.id, role);
-      announceRole(mock, guild, GatewayDispatchEvents.GuildRoleCreate, {
-        role,
-      });
+      addRole(mock, guild, role, { id: bot, reason: reasonOf(req) });
       return respond.json(role);
     }),
   );
@@ -904,12 +916,7 @@ export function registerMemberRoutes(
       if (!botHas(guild, Permission.ManageRoles) || !canReach(guild, bot, role))
         return respond.missingPermissions();
       if (role.managed) return rest.gap("deleting another bot's role");
-      guild.roles.delete(role.id);
-      for (const member of guild.members.values())
-        member.roles = member.roles.filter((id) => id !== role.id);
-      announceRole(mock, guild, GatewayDispatchEvents.GuildRoleDelete, {
-        role_id: role.id,
-      });
+      deleteRole(mock, guild, role, { id: bot, reason: reasonOf(req) });
       return respond.noContent();
     }),
   );

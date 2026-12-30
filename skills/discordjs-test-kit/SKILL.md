@@ -82,6 +82,7 @@ it("should record the result when the winner reports", async () => {
 | give or take a role                              | `const vip = discord.role(server, "VIP")`, then `mod.giveRole(alice, vip)`, `mod.removeRole(alice, vip)`                                            |
 | change what a role allows                        | `mod.editRole(vip, { permissions: Permission.BanMembers })`                                                                                         |
 | put a role out of the bot's reach                | `discord.owner(server).moveRole(vip, { above: "bot" })`                                                                                             |
+| raid the server                                  | `raider.deleteChannel(general)`, `raider.createChannel("x")`, `raider.createRole("x")`, `raider.createWebhook(general, "x")`: logged as `raider`    |
 | reach a role the bot created                     | `const red = await discord.waitForRole(server, "Red")`                                                                                              |
 | a new member who must accept the rules first     | `const alice = discord.member(server, "Alice", { acceptedRules: false })`, then `alice.acceptRules()`                                               |
 | a member Discord hasn't seen for a while (prune) | `discord.member(server, "Ghost", { inactiveDays: 40 })`                                                                                             |

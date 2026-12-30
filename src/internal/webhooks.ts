@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
+  AuditLogEvent,
   ChannelType,
   GatewayDispatchEvents,
   GatewayIntentBits,
@@ -8,6 +9,12 @@ import {
   type APIUser,
 } from "discord-api-types/v10";
 import { copiesOf } from "./attachments.js";
+import {
+  auditChange,
+  reasonOf,
+  webhookFacts,
+  type AuditedBy,
+} from "./audit.js";
 import { pictureFrom } from "./images.js";
 import {
   formError,
@@ -44,6 +51,65 @@ const nameError = (name: unknown) =>
 /** Where a webhook can post: a category or a thread is an unknown channel (test guild, 2026-12-29). */
 const takesWebhooks = (channel: APIChannel) =>
   channel.type !== ChannelType.GuildCategory && !("thread_metadata" in channel);
+
+const announceWebhook = (mock: DiscordMock, webhook: WebhookRecord) =>
+  mock.gateway.dispatch(
+    GatewayDispatchEvents.WebhooksUpdate,
+    { guild_id: webhook.guildId, channel_id: webhook.channelId },
+    GatewayIntentBits.GuildWebhooks,
+  );
+
+/** A webhook's token: 68 characters, the length discord.js wants in its url (Util.js, parseWebhookURL). */
+const newToken = () => randomBytes(51).toString("base64url");
+
+function addWebhook(mock: DiscordMock, webhook: WebhookRecord, by: AuditedBy) {
+  mock.state.webhooks.set(webhook.id, webhook);
+  announceWebhook(mock, webhook);
+  auditChange(
+    mock,
+    mock.state.requireGuild(webhook.guildId),
+    AuditLogEvent.WebhookCreate,
+    webhook.id,
+    { after: webhookFacts(webhook) },
+    by,
+  );
+}
+
+/** `user` makes a webhook in `channel` from the Discord app, which needs Manage Webhooks there. */
+export function userCreatesWebhook(
+  mock: DiscordMock,
+  user: APIUser,
+  channel: APIChannel,
+  name: string,
+) {
+  mock.requireMembership(
+    user,
+    channel,
+    Permission.ManageWebhooks,
+    "create a webhook",
+  );
+  if (nameError(name))
+    throw new Error(
+      `discordjs-test-kit: Discord takes no webhook named ${JSON.stringify(name)}: 1 to 80 characters, without "discord" or "clyde"`,
+    );
+  if (!takesWebhooks(channel) || !("guild_id" in channel))
+    throw new Error(
+      `discordjs-test-kit: ${channel.name} can't have a webhook: a category, a thread and a DM take none`,
+    );
+  addWebhook(
+    mock,
+    {
+      id: snowflake(),
+      guildId: channel.guild_id!,
+      channelId: channel.id,
+      creatorId: user.id,
+      name,
+      avatar: null,
+      token: newToken(),
+    },
+    user,
+  );
+}
 
 export function registerWebhookRoutes(
   mock: DiscordMock,
@@ -90,11 +156,21 @@ export function registerWebhookRoutes(
         : {}),
     };
   };
-  const announce = (webhook: WebhookRecord) =>
-    gateway.dispatch(
-      GatewayDispatchEvents.WebhooksUpdate,
-      { guild_id: webhook.guildId, channel_id: webhook.channelId },
-      GatewayIntentBits.GuildWebhooks,
+  const announce = (webhook: WebhookRecord) => announceWebhook(mock, webhook);
+  // With the webhook's token nobody is logged in, so the entry names nobody (inferred, not checked).
+  const audit = (
+    req: RestRequest,
+    action: AuditLogEvent,
+    webhook: WebhookRecord,
+    facts: Parameters<typeof auditChange>[4],
+  ) =>
+    auditChange(
+      mock,
+      state.requireGuild(webhook.guildId),
+      action,
+      webhook.id,
+      facts,
+      { id: req.params.token ? null : bot, reason: reasonOf(req) },
     );
   const canManage = (channel: APIChannel) =>
     mock.checkBotPerms(channel, Permission.ManageWebhooks);
@@ -130,11 +206,9 @@ export function registerWebhookRoutes(
         creatorId: bot,
         name: body.name as string,
         avatar: pictureFrom(body.avatar).hash,
-        // 68 characters, the length discord.js wants in a webhook url (its Util.js, parseWebhookURL).
-        token: randomBytes(51).toString("base64url"),
+        token: newToken(),
       };
-      state.webhooks.set(webhook.id, webhook);
-      announce(webhook);
+      addWebhook(mock, webhook, { id: bot, reason: reasonOf(req) });
       return respond.json(payload(webhook));
     }),
   );
@@ -220,6 +294,7 @@ export function registerWebhookRoutes(
       const denied = canManage(target);
       if (denied) return denied;
     }
+    const before = webhookFacts(webhook);
     if ("name" in body) webhook.name = body.name as string;
     const picture = pictureFrom(body.avatar);
     if (picture.hash !== undefined) webhook.avatar = picture.hash;
@@ -228,6 +303,10 @@ export function registerWebhookRoutes(
       webhook.channelId = target.id;
     }
     announce(webhook);
+    audit(req, AuditLogEvent.WebhookUpdate, webhook, {
+      before,
+      after: webhookFacts(webhook),
+    });
     return respond.json(payload(webhook, !req.params.token));
   };
   rest.route(
@@ -249,6 +328,9 @@ export function registerWebhookRoutes(
     if (refused) return refused;
     state.webhooks.delete(webhook.id);
     announce(webhook);
+    audit(req, AuditLogEvent.WebhookDelete, webhook, {
+      before: webhookFacts(webhook),
+    });
     return respond.noContent();
   };
   rest.route(
@@ -464,8 +546,7 @@ export function registerWebhookRoutes(
         name: source.name ?? "announcements",
         sourceChannelId: source.id,
       };
-      state.webhooks.set(webhook.id, webhook);
-      announce(webhook);
+      addWebhook(mock, webhook, { id: bot, reason: reasonOf(req) });
       return respond.json({ channel_id: source.id, webhook_id: webhook.id });
     }),
   );

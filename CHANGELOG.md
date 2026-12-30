@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+The audit log has what an anti-raid bot listens for: channels, roles, webhooks, invites, threads, pins and overwrites. A test can play the raider.
+
+### New
+
+- `raider.createChannel(name)`, `raider.deleteChannel(channel)`, `raider.createRole(name, permissions)`, `raider.deleteRole(role)` and `raider.createWebhook(channel, name)`: a member does it from the Discord app, with the permissions they have, and the audit log names them.
+- The audit log has entries for channels, overwrites, roles, webhooks, invites and threads created, edited and deleted, for pins, and for moving or disconnecting someone in voice, whoever does it.
+
+### May fail tests that passed
+
+- A message the bot deletes on its own is no longer in the audit log, as on Discord. A bulk delete still is.
+- Repeats merge, as on Discord. When a moderator deletes three messages from the same person in a channel within five minutes, that's one entry with a `count` of 3, and the bot hears `guildAuditLogEntryCreate` once.
+- `fetchAuditLogs()` without a `type` finds more entries than before.
+
 ## 0.12.0
 
 Tests can click a button by row and column. A bot that waits out a rate limit is no longer taken for one that has finished. About 950 requests were sent to a real Discord server to compare its answers with the kit's: values at and past each limit, ids nothing has, and requests with two problems at once. The kit now answers as Discord did.

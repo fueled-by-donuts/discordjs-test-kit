@@ -1,4 +1,5 @@
 import {
+  AuditLogEvent,
   ChannelFlags,
   ChannelType,
   GatewayDispatchEvents,
@@ -12,6 +13,12 @@ import {
   type RESTPostAPIChannelMessagesThreadsJSONBody,
   type RESTPostAPIChannelThreadsJSONBody,
 } from "discord-api-types/v10";
+import {
+  auditChange,
+  channelFacts,
+  reasonOf,
+  type AuditedBy,
+} from "./audit.js";
 import {
   formError,
   idProblems,
@@ -226,6 +233,7 @@ export function registerThreadRoutes(
         ownerId: bot,
         autoArchiveDuration: body?.auto_archive_duration,
         rateLimitPerUser: body?.rate_limit_per_user ?? undefined,
+        reason: reasonOf(req),
       });
       return respond.json(withBotMember(thread), 201);
     }),
@@ -272,6 +280,7 @@ export function registerThreadRoutes(
         autoArchiveDuration: body?.auto_archive_duration,
         rateLimitPerUser: body?.rate_limit_per_user ?? undefined,
         invitable: body?.invitable,
+        reason: reasonOf(req),
       });
       return respond.json(withBotMember(thread), 201);
     }),
@@ -366,6 +375,7 @@ export function registerThreadRoutes(
           30047,
           "Maximum number of pinned threads in a forum channel has been reached",
         );
+      const before = channelFacts(thread);
       if ("applied_tags" in body) {
         if (forum.type !== ChannelType.GuildForum)
           return respond.wrongChannelType();
@@ -399,6 +409,14 @@ export function registerThreadRoutes(
         GatewayDispatchEvents.ThreadUpdate,
         thread,
         GatewayIntentBits.Guilds,
+      );
+      auditChange(
+        mock,
+        state.requireGuild(thread.guild_id!),
+        AuditLogEvent.ThreadUpdate,
+        thread.id,
+        { before, after: channelFacts(thread) },
+        { id: bot, reason: reasonOf(req) },
       );
       // Its own message moves the bot's place in the thread: the test guild sent this after a rename.
       if (renamed && state.threadMember(thread.id, bot))
@@ -592,6 +610,7 @@ export function registerThreadRoutes(
       rateLimitPerUser:
         (body.rate_limit_per_user as number | null | undefined) ?? undefined,
       appliedTags: tags,
+      reason: reasonOf(req),
     });
     const starter = post({ id: thread.id, channelId: thread.id });
     return respond.json({ ...withBotMember(thread), message: starter }, 201);
@@ -603,19 +622,36 @@ export function registerThreadRoutes(
   });
 }
 
+/** THREAD_CREATE in the audit log. */
+const auditThread = (
+  mock: DiscordMock,
+  thread: APIThreadChannel,
+  by: AuditedBy,
+) =>
+  auditChange(
+    mock,
+    mock.state.requireGuild(thread.guild_id!),
+    AuditLogEvent.ThreadCreate,
+    thread.id,
+    { after: channelFacts(thread) },
+    by,
+  );
+
 /** Opens a post in `forum`: THREAD_CREATE. Its first message, with the thread's id, is for the caller to write. */
 export function openPost(
   mock: DiscordMock,
   {
     forum,
+    reason,
     ...input
-  }: { forum: APIChannel } & Omit<
+  }: { forum: APIChannel; reason?: string | undefined } & Omit<
     Parameters<DiscordMock["state"]["createThread"]>[0],
     "parentId"
   >,
 ) {
   const thread = mock.state.createThread({ ...input, parentId: forum.id });
   announceCreate(mock, thread);
+  auditThread(mock, thread as APIThreadChannel, { id: input.ownerId, reason });
   return thread;
 }
 
@@ -670,6 +706,7 @@ export function openThread(
     parent,
     message,
     invitable = true,
+    reason,
     ...input
   }: {
     type: ChannelType;
@@ -680,6 +717,7 @@ export function openThread(
     autoArchiveDuration?: number | undefined;
     rateLimitPerUser?: number | undefined;
     invitable?: boolean | undefined;
+    reason?: string | undefined;
   },
 ): APIThreadChannel {
   const isPrivate = input.type === ChannelType.PrivateThread;
@@ -709,6 +747,7 @@ export function openThread(
       thread,
     );
   announceCreate(mock, thread);
+  auditThread(mock, thread, { id: by, reason });
   // The thread then opens on a message that points at the one it started from.
   if (message)
     writeSystemMessage(mock, thread, {

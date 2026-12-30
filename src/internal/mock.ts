@@ -50,10 +50,15 @@ import {
 } from "./access.js";
 import { messageFile } from "./attachments.js";
 import {
+  auditChange,
   auditDeletion,
+  auditOverwrites,
+  CHANNEL_POSITION_UPDATE,
+  channelFacts,
   reasonOf,
   recordAudit,
   registerAuditLogRoutes,
+  type AuditedBy,
 } from "./audit.js";
 import { moderateMessage, registerAutoModRoutes } from "./automod.js";
 import { canTrustCertificates } from "./certificate.js";
@@ -751,16 +756,26 @@ export class DiscordMock {
    * A moderator locks `thread`: it stays open, but only MANAGE_THREADS can unarchive it once
    * archived (topics/threads). Announced as THREAD_UPDATE with the full channel.
    */
-  lockThread(thread: APIChannel) {
+  lockThread(thread: APIChannel, by?: AuditedBy) {
     const record = this.state.requireChannel(thread.id);
     if (!("thread_metadata" in record) || !record.thread_metadata)
       throw new Error(`discordjs-test-kit: ${thread.id} is not a thread`);
+    const before = channelFacts(record);
     record.thread_metadata.locked = true;
     this.gateway.dispatch(
       GatewayDispatchEvents.ThreadUpdate,
       record,
       GatewayIntentBits.Guilds,
     );
+    if (by)
+      auditChange(
+        this,
+        this.state.requireGuild(record.guild_id!),
+        AuditLogEvent.ThreadUpdate,
+        record.id,
+        { before, after: channelFacts(record) },
+        by,
+      );
     return record;
   }
 
@@ -1041,6 +1056,7 @@ export class DiscordMock {
     channel: APIChannel,
     target: { id: string; type: 0 | 1 },
     perms: { allow?: bigint; deny?: bigint },
+    by?: AuditedBy,
   ) {
     if (!("permission_overwrites" in channel))
       throw new Error("discordjs-test-kit: channel has no overwrites");
@@ -1055,6 +1071,7 @@ export class DiscordMock {
     this.replaceOverwrites(
       channel,
       i === -1 ? [...overwrites, next] : overwrites.with(i, next),
+      by,
     );
   }
 
@@ -1063,7 +1080,12 @@ export class DiscordMock {
    * had the same ones: "If the permissions in the category change, the child channels' permissions will
    * change too" (topics/permissions#permission-syncing). Each gets its own CHANNEL_UPDATE.
    */
-  replaceOverwrites(channel: APIChannel, overwrites: APIOverwrite[]) {
+  replaceOverwrites(
+    channel: APIChannel,
+    overwrites: APIOverwrite[],
+    by?: AuditedBy,
+  ) {
+    const before = structuredClone(overwritesOf(channel));
     const synced =
       channel.type === ChannelType.GuildCategory
         ? this.childrenOf(channel).filter((child) =>
@@ -1081,6 +1103,16 @@ export class DiscordMock {
       [...synced, channel],
       GatewayIntentBits.Guilds,
     );
+    // That the channels a category syncs get no entries of their own is inferred, not checked.
+    if (by && "guild_id" in channel)
+      auditOverwrites(
+        this,
+        this.state.requireGuild(channel.guild_id!),
+        channel.id,
+        before,
+        overwrites,
+        by,
+      );
   }
 
   /** The channels in the category `channel`. */
@@ -1089,6 +1121,135 @@ export class DiscordMock {
       .requireGuild((channel as { guild_id: string }).guild_id)
       .channelIds.map((id) => this.state.requireChannel(id))
       .filter((c) => "parent_id" in c && c.parent_id === channel.id);
+  }
+
+  /**
+   * Deletes the channel or thread, its scheduled events and its threads, and tells the bot; the audit log
+   * names `by`.
+   */
+  deleteChannel(channel: APIChannel, by: AuditedBy) {
+    const guild =
+      "guild_id" in channel && channel.guild_id
+        ? this.state.requireGuild(channel.guild_id)
+        : undefined;
+    const thread = "thread_metadata" in channel ? channel : undefined;
+    if (guild) emptyVoiceChannel(this, guild, channel.id);
+    // Its scheduled events go with it, without an event for them (test guild, 2026-12-29).
+    for (const event of [...this.state.scheduledEvents.values()])
+      if (event.channel_id === channel.id)
+        this.state.deleteScheduledEvent(event.id);
+    this.state.deleteChannel(channel.id);
+    if (thread)
+      this.gateway.dispatch(
+        GatewayDispatchEvents.ThreadDelete,
+        {
+          id: thread.id,
+          guild_id: thread.guild_id,
+          parent_id: thread.parent_id,
+          type: thread.type,
+        },
+        GatewayIntentBits.Guilds,
+      );
+    else {
+      this.gateway.dispatch(
+        GatewayDispatchEvents.ChannelDelete,
+        channel,
+        GatewayIntentBits.Guilds,
+      );
+      // resources/channel#deleteclose-channel: "Deleting a category does not delete its child
+      // channels; they will have their parent_id removed and a Channel Update Gateway event will
+      // fire for each of them."
+      if (channel.type === ChannelType.GuildCategory)
+        for (const child of this.childrenOf(channel)) {
+          Object.assign(child, { parent_id: null });
+          this.announceUpdate(child);
+        }
+    }
+    // The threads and overwrites that go with a channel get no entry (inferred, not checked).
+    if (guild)
+      auditChange(
+        this,
+        guild,
+        thread ? AuditLogEvent.ThreadDelete : AuditLogEvent.ChannelDelete,
+        channel.id,
+        { before: channelFacts(channel) },
+        by,
+      );
+  }
+
+  /** `user` makes a text channel from the Discord app. */
+  userCreatesChannel(
+    user: APIUser,
+    guild: GuildRecord,
+    name: string,
+    parent?: APIChannel,
+  ) {
+    this.requireInGuild(
+      user,
+      guild,
+      Permission.ManageChannels,
+      `create #${name}`,
+    );
+    if (
+      channelEditError({ name, type: ChannelType.GuildText }, { created: true })
+    )
+      throw new Error(
+        `discordjs-test-kit: ${user.username} can't create a channel named ${JSON.stringify(name)}: a name has 1 to 100 characters`,
+      );
+    const channel = this.createTextChannel(guild, name, {
+      ...(parent && { parent }),
+    });
+    this.auditNewChannel(guild, channel, user);
+    return channel;
+  }
+
+  /** `user` deletes the channel from the Discord app: Manage Channels in it. */
+  userDeletesChannel(user: APIUser, channel: APIChannel) {
+    this.requireMembership(
+      user,
+      channel,
+      Permission.ManageChannels,
+      "delete the channel",
+    );
+    this.deleteChannel(channel, user);
+  }
+
+  /** Throws unless `user` holds `needed` in the whole server. */
+  private requireInGuild(
+    user: APIUser,
+    guild: GuildRecord,
+    needed: bigint,
+    action: string,
+  ) {
+    requireAcceptedRules(guild, user);
+    const missing = needed & ~computePermissions(this.state, guild, user.id);
+    if (missing)
+      throw new Error(
+        `discordjs-test-kit: ${user.username} can't ${action}: it needs ${permissionNames(missing)}`,
+      );
+  }
+
+  private auditNewChannel(
+    guild: GuildRecord,
+    channel: APIChannel,
+    by: AuditedBy,
+  ) {
+    const overwrites = overwritesOf(channel);
+    auditChange(
+      this,
+      guild,
+      AuditLogEvent.ChannelCreate,
+      channel.id,
+      {
+        after: {
+          ...channelFacts(channel),
+          ...(overwrites.length && {
+            permission_overwrites: structuredClone(overwrites),
+          }),
+        },
+      },
+      by,
+    );
   }
 
   private announceUpdate(channel: APIChannel) {
@@ -2878,17 +3039,41 @@ export class DiscordMock {
           if (invalid) return invalid;
           changes.push({ channel, entry, parent });
         }
+        const by = { id: state.bot.id, reason: reasonOf(req) };
+        let moved = 0;
         for (const { channel, entry, parent } of changes) {
+          const before = channelFacts(channel);
           const target = channel as {
             position?: number;
             parent_id?: string | null;
           };
-          if (entry.position != null) target.position = entry.position;
+          if (entry.position != null && entry.position !== target.position) {
+            target.position = entry.position;
+            moved++;
+          }
           if ("parent_id" in entry) target.parent_id = parent?.id ?? null;
           if (entry.lock_permissions && parent)
-            this.replaceOverwrites(channel, overwritesOf(parent));
+            this.replaceOverwrites(channel, overwritesOf(parent), by);
           else this.announceUpdate(channel);
+          auditChange(
+            this,
+            guild,
+            AuditLogEvent.ChannelUpdate,
+            channel.id,
+            { before, after: channelFacts(channel) },
+            by,
+          );
         }
+        // "CHANNEL_POSITION_UPDATE (16), for reordering channels" (change-log, 2026-10-29), its count
+        // the "number of position updates". That it names no channel is inferred from the roles' one.
+        if (moved)
+          recordAudit(this, guild, {
+            action_type: CHANNEL_POSITION_UPDATE,
+            user_id: by.id,
+            target_id: null,
+            options: { count: String(moved) },
+            reason: by.reason,
+          });
         return respond.noContent();
       }),
     );
@@ -3021,6 +3206,10 @@ export class DiscordMock {
             : structuredClone(parent ? overwritesOf(parent) : []),
         });
         this.announceChannel(channel);
+        this.auditNewChannel(guild, channel, {
+          id: state.bot.id,
+          reason: reasonOf(req),
+        });
         return respond.json(channel, 201);
       }),
     );
@@ -3048,43 +3237,10 @@ export class DiscordMock {
               : Permission.ManageThreads,
         );
         if (denied) return denied;
-        if ("guild_id" in channel && channel.guild_id)
-          emptyVoiceChannel(
-            this,
-            state.requireGuild(channel.guild_id),
-            channel.id,
-          );
-        // Its scheduled events go with it, without an event for them (test guild, 2026-12-29).
-        for (const event of [...state.scheduledEvents.values()])
-          if (event.channel_id === channel.id)
-            state.deleteScheduledEvent(event.id);
-        state.deleteChannel(channel.id);
-        if (thread)
-          this.gateway.dispatch(
-            GatewayDispatchEvents.ThreadDelete,
-            {
-              id: thread.id,
-              guild_id: thread.guild_id,
-              parent_id: thread.parent_id,
-              type: thread.type,
-            },
-            GatewayIntentBits.Guilds,
-          );
-        else {
-          this.gateway.dispatch(
-            GatewayDispatchEvents.ChannelDelete,
-            channel,
-            GatewayIntentBits.Guilds,
-          );
-          // resources/channel#deleteclose-channel: "Deleting a category does not delete its child
-          // channels; they will have their parent_id removed and a Channel Update Gateway event will
-          // fire for each of them."
-          if (channel.type === ChannelType.GuildCategory)
-            for (const child of this.childrenOf(channel)) {
-              Object.assign(child, { parent_id: null });
-              this.announceUpdate(child);
-            }
-        }
+        this.deleteChannel(channel, {
+          id: state.bot.id,
+          reason: reasonOf(req),
+        });
         return respond.json(channel);
       }),
     );
@@ -3145,6 +3301,11 @@ export class DiscordMock {
             (overwrites ? Permission.ManageRoles : 0n),
         );
         if (denied) return denied;
+        const before = {
+          ...channelFacts(channel),
+          position: (channel as { position?: number }).position,
+        };
+        const by = { id: state.bot.id, reason: reasonOf(req) };
         const settings =
           channel.type === ChannelType.GuildForum
             ? forumFields(state, guild.id, body, channel)
@@ -3186,8 +3347,22 @@ export class DiscordMock {
         // No doc lists lock_permissions on Modify Channel (discord.js's setParent sends it). The
         // sync, as Modify Guild Channel Positions describes it, is inferred, not checked.
         const replaced = next ?? lockTo;
-        if (replaced) this.replaceOverwrites(channel, replaced);
+        if (replaced) this.replaceOverwrites(channel, replaced, by);
         else this.announceUpdate(channel);
+        auditChange(
+          this,
+          guild,
+          AuditLogEvent.ChannelUpdate,
+          channel.id,
+          {
+            before,
+            after: {
+              ...channelFacts(channel),
+              position: (channel as { position?: number }).position,
+            },
+          },
+          by,
+        );
         return respond.json(channel);
       }),
     );
@@ -3234,6 +3409,7 @@ export class DiscordMock {
             allow: BigInt(body?.allow ?? 0),
             deny: BigInt(body?.deny ?? 0),
           },
+          { id: state.bot.id, reason: reasonOf(req) },
         );
         return respond.noContent();
       }),
@@ -3260,7 +3436,10 @@ export class DiscordMock {
         const left = overwrites!.toSpliced(i, 1);
         if (this.changesUnheld(channel, left))
           return respond.missingPermissions();
-        this.replaceOverwrites(channel, left);
+        this.replaceOverwrites(channel, left, {
+          id: state.bot.id,
+          reason: reasonOf(req),
+        });
         return respond.noContent();
       }),
     );
@@ -3408,14 +3587,6 @@ export class DiscordMock {
         if (denied) return denied;
         if (UNDELETABLE.includes(message.type)) return systemMessage();
         this.deleteMessage(message);
-        if (others && "guild_id" in channel && channel.guild_id)
-          auditDeletion(
-            this,
-            state.requireGuild(channel.guild_id),
-            message,
-            state.bot.id,
-            reasonOf(req),
-          );
         return respond.noContent();
       }),
     );

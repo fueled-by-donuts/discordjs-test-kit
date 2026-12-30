@@ -51,7 +51,9 @@ import type { RestResponse } from "./internal/rest.js";
 import {
   highestRole,
   moderateMemberRole,
+  moderateNewRole,
   moderateRole,
+  moderateRoleDeletion,
   moderateRolePosition,
 } from "./internal/roles.js";
 import {
@@ -62,6 +64,7 @@ import {
 } from "./internal/scheduled-events.js";
 import { acceptRules, requireAcceptedRules } from "./internal/screening.js";
 import { shardOf } from "./internal/snowflake.js";
+import { userCreatesWebhook } from "./internal/webhooks.js";
 
 export { respond } from "./internal/rest.js";
 export type { RestResponse } from "./internal/rest.js";
@@ -512,6 +515,47 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
       | { below: Role<G> | "bot"; above?: never },
   ): void;
   /**
+   * Creates a role from the Discord app, at the bottom of the list: needs Manage Roles, and only
+   * permissions they have. Without `permissions` it has the ones everyone has. The bot hears
+   * `roleCreate`.
+   * @example raider.createRole("admin", Permission.BanMembers); // an anti-raid bot should delete it
+   */
+  createRole(name: string, permissions?: bigint): Role<G>;
+  /**
+   * Deletes a role from the Discord app: needs Manage Roles and a role above it. Everyone who had it
+   * loses it. The bot hears `roleDelete`.
+   */
+  deleteRole(role: Role<G>): void;
+  /**
+   * Creates a text channel from the Discord app, which needs Manage Channels. The bot hears
+   * `channelCreate` and, with View Audit Log, the audit log entry naming who did it.
+   * @example
+   * ```ts
+   * for (const name of ["raid-1", "raid-2", "raid-3"]) raider.createChannel(name);
+   * await discord.waitForMessage(modLogChannel, "Raider made 3 channels");
+   * ```
+   */
+  createChannel(name: string, category?: Category<G>): TextChannel<G>;
+  /**
+   * Deletes a channel or a category from the Discord app, which needs Manage Channels in it. The bot
+   * hears `channelDelete` and, with View Audit Log, the audit log entry naming who did it.
+   * @example raider.deleteChannel(generalChannel); // an anti-raid bot should take their roles
+   */
+  deleteChannel(
+    channel:
+      | TextChannel<G>
+      | VoiceChannel<G>
+      | StageChannel<G>
+      | Forum<G>
+      | Category<G>,
+  ): void;
+  /**
+   * Creates a webhook in `channel` from the Discord app, which needs Manage Webhooks there. The bot
+   * hears `webhooksUpdate` with GuildWebhooks and, with View Audit Log, the audit log entry naming who
+   * did it.
+   */
+  createWebhook(channel: TextChannel<G>, name: string): void;
+  /**
    * Renames the guild, which needs Manage Server (the owner has it). The bot hears `guildUpdate`.
    * @example discord.owner(server).renameGuild("SIN 2"); // a bot that shows the guild name should follow
    */
@@ -725,7 +769,7 @@ class Discord {
       // A crash counts as activity, so `waitForBotError` looks again.
       this.mock.activity.emit("change");
     });
-    // Only the bot makes webhooks here, so what one posts under its own name is the bot's doing too.
+    // A member's webhook never posts here, so what one posts under its own name is the bot's doing.
     const record = (message: APIMessage) => {
       if (message.author.id === mock.state.bot.id || message.webhook_id)
         this.written.add(message);
@@ -2057,6 +2101,59 @@ class MemberActor {
     );
   }
 
+  createRole(name: string, permissions?: bigint): Role {
+    this.markAction();
+    const { id } = moderateNewRole(
+      this.mock,
+      this.guild(),
+      this.user(),
+      name,
+      permissions,
+    );
+    return handle(id, name);
+  }
+
+  deleteRole(role: Role): void {
+    this.markAction();
+    moderateRoleDeletion(
+      this.mock,
+      this.guild(),
+      this.user(),
+      this.roleOf(role),
+    );
+  }
+
+  createChannel(name: string, category?: Category): TextChannel {
+    this.markAction();
+    const { id } = this.mock.userCreatesChannel(
+      this.user(),
+      this.guild(),
+      name,
+      category && this.mock.state.requireChannel(category.id),
+    );
+    return handle(id, name);
+  }
+
+  deleteChannel(
+    channel: TextChannel | VoiceChannel | StageChannel | Forum | Category,
+  ): void {
+    this.markAction();
+    this.mock.userDeletesChannel(
+      this.user(),
+      this.mock.state.requireChannel(channel.id),
+    );
+  }
+
+  createWebhook(channel: TextChannel, name: string): void {
+    this.markAction();
+    userCreatesWebhook(
+      this.mock,
+      this.user(),
+      this.mock.state.requireChannel(channel.id),
+      name,
+    );
+  }
+
   private roleOf(role: Role) {
     const found = this.guild().roles.get(role.id);
     if (!found)
@@ -2123,7 +2220,7 @@ class MemberActor {
         `discordjs-test-kit: ${this.name} can't lock ${thread.name} without Manage Threads`,
       );
     this.markAction();
-    this.mock.lockThread(record);
+    this.mock.lockThread(record, this.user());
   }
 
   renameGuild(name: string): void {

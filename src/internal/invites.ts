@@ -1,4 +1,5 @@
 import {
+  AuditLogEvent,
   ChannelType,
   GatewayDispatchEvents,
   GatewayIntentBits,
@@ -6,6 +7,7 @@ import {
   type APIChannel,
   type APIUser,
 } from "discord-api-types/v10";
+import { auditChange, inviteFacts, reasonOf, type AuditedBy } from "./audit.js";
 import { formError, outOfRange } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, featuresOf, Permission } from "./payloads.js";
@@ -118,8 +120,23 @@ export function announceInviteCreate(mock: DiscordMock, invite: InviteRecord) {
   );
 }
 
-export function deleteInvite(mock: DiscordMock, invite: InviteRecord) {
+/** Without `by`, Discord deletes it itself, which isn't logged (inferred, not checked). */
+export function deleteInvite(
+  mock: DiscordMock,
+  invite: InviteRecord,
+  by?: AuditedBy,
+) {
   mock.state.invites.delete(invite.code);
+  // An invite has no id for the entry to name: its code is among the changes.
+  if (by)
+    auditChange(
+      mock,
+      mock.state.requireGuild(invite.guildId),
+      AuditLogEvent.InviteDelete,
+      null,
+      { before: inviteFacts(invite) },
+      by,
+    );
   if (!botHearsInvites(mock, invite)) return;
   mock.gateway.dispatch(
     GatewayDispatchEvents.InviteDelete,
@@ -138,6 +155,7 @@ export function createInvite(
   channel: APIChannel,
   inviter: APIUser,
   opts: { max_age?: number; max_uses?: number; temporary?: boolean } = {},
+  reason?: string,
 ): InviteRecord {
   if (!("guild_id" in channel) || !channel.guild_id)
     throw new Error("discordjs-test-kit: invites are for guild channels");
@@ -154,6 +172,14 @@ export function createInvite(
   };
   mock.state.invites.set(invite.code, invite);
   announceInviteCreate(mock, invite);
+  auditChange(
+    mock,
+    mock.state.requireGuild(invite.guildId),
+    AuditLogEvent.InviteCreate,
+    null,
+    { after: inviteFacts(invite) },
+    { id: inviter.id, reason },
+  );
   return invite;
 }
 
@@ -237,7 +263,8 @@ export function registerInviteRoutes(
               i.max_uses === opts.max_uses &&
               i.temporary === opts.temporary,
           );
-      const invite = similar ?? createInvite(mock, channel, state.bot, opts);
+      const invite =
+        similar ?? createInvite(mock, channel, state.bot, opts, reasonOf(req));
       return respond.json(invitePayload(state, invite, true));
     }),
   );
@@ -315,7 +342,7 @@ export function registerInviteRoutes(
       if (!(perms & (Permission.ManageChannels | Permission.ManageGuild)))
         return respond.missingPermissions();
       const answer = invitePayload(state, invite, false);
-      deleteInvite(mock, invite);
+      deleteInvite(mock, invite, { id: bot, reason: reasonOf(req) });
       return respond.json(answer);
     }),
   );

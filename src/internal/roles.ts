@@ -8,21 +8,22 @@ import {
   type APIRole,
   type APIUser,
 } from "discord-api-types/v10";
-import { change, recordAudit } from "./audit.js";
+import {
+  auditChange,
+  change,
+  recordAudit,
+  roleFacts,
+  type AuditedBy as By,
+} from "./audit.js";
 import { permissionNames, type DiscordMock } from "./mock.js";
 import { computePermissions, Permission } from "./payloads.js";
+import { snowflake } from "./snowflake.js";
 import type { GuildRecord } from "./state.js";
 
 // Who ranks above whom, and changing roles, by the bot or by a moderator in the Discord app. Sources:
 // topics/permissions#permission-hierarchy and #role-object, gateway-events#guild-role-update and
 // #guild-member-update, resources/audit-log, and for the order of roles what the test guild answered
 // on 2026-12-26.
-
-/** Who makes a change, and why: the audit log names them. */
-interface By {
-  id: string;
-  reason?: string | undefined;
-}
 
 /**
  * Above zero when `a` ranks above `b`. "Roles with the same position are sorted by id": the older one
@@ -126,6 +127,48 @@ export function setMemberRole(
   });
 }
 
+/** A new role, announced: GUILD_ROLE_CREATE, and ROLE_CREATE in the audit log. */
+export function addRole(
+  mock: DiscordMock,
+  guild: GuildRecord,
+  role: APIRole,
+  by: By,
+) {
+  guild.roles.set(role.id, role);
+  announceRole(mock, guild, GatewayDispatchEvents.GuildRoleCreate, { role });
+  auditChange(
+    mock,
+    guild,
+    AuditLogEvent.RoleCreate,
+    role.id,
+    { after: roleFacts(role) },
+    by,
+  );
+}
+
+/** Deletes the role, which every member loses: GUILD_ROLE_DELETE, and ROLE_DELETE in the audit log. */
+export function deleteRole(
+  mock: DiscordMock,
+  guild: GuildRecord,
+  role: APIRole,
+  by: By,
+) {
+  guild.roles.delete(role.id);
+  for (const member of guild.members.values())
+    member.roles = member.roles.filter((id) => id !== role.id);
+  announceRole(mock, guild, GatewayDispatchEvents.GuildRoleDelete, {
+    role_id: role.id,
+  });
+  auditChange(
+    mock,
+    guild,
+    AuditLogEvent.RoleDelete,
+    role.id,
+    { before: roleFacts(role) },
+    by,
+  );
+}
+
 /** Changes what `changes` has: GUILD_ROLE_UPDATE, and ROLE_UPDATE in the audit log. */
 export function editRole(
   mock: DiscordMock,
@@ -225,6 +268,54 @@ export function moderateMemberRole(
       `discordjs-test-kit: ${target.username} isn't a member of ${guild.name}`,
     );
   setMemberRole(mock, guild, member, role, held, moderator);
+}
+
+/**
+ * `moderator` makes a role from the Discord app. Like one the bot makes, it starts at the bottom, and
+ * without `permissions` it has @everyone's.
+ */
+export function moderateNewRole(
+  mock: DiscordMock,
+  guild: GuildRecord,
+  moderator: APIUser,
+  name: string,
+  permissions?: bigint,
+) {
+  const held = computePermissions(mock.state, guild, moderator.id);
+  if (!(held & Permission.ManageRoles))
+    throw new Error(
+      `discordjs-test-kit: ${moderator.username} can't create ${name}: it needs Manage Roles`,
+    );
+  const missing = (permissions ?? 0n) & ~held;
+  if (missing)
+    throw new Error(
+      `discordjs-test-kit: ${moderator.username} can't give ${name} permissions they don't have: ${permissionNames(missing)}`,
+    );
+  const everyone = guild.roles.get(guild.id)!;
+  const role: APIRole = {
+    ...everyone,
+    id: snowflake(),
+    name,
+    permissions: String(permissions ?? everyone.permissions),
+    position: 1,
+  };
+  addRole(mock, guild, role, moderator);
+  return role;
+}
+
+/** `moderator` deletes the role from the Discord app. */
+export function moderateRoleDeletion(
+  mock: DiscordMock,
+  guild: GuildRecord,
+  moderator: APIUser,
+  role: APIRole,
+) {
+  if (role.managed)
+    throw new Error(
+      `discordjs-test-kit: ${role.name} is a bot's own role, which nobody can delete`,
+    );
+  requireReach(mock, guild, moderator, [role], `delete ${role.name}`);
+  deleteRole(mock, guild, role, moderator);
 }
 
 /** `moderator` edits the role from the Discord app, which grants only permissions they have. */

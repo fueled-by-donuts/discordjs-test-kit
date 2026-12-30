@@ -4,6 +4,7 @@ import {
   GatewayDispatchEvents,
   GatewayIntentBits,
   MessageType,
+  type APIAuditLogEntry,
   type APIChannel,
   type APIMessage,
   type RESTPostAPIChannelMessagesBulkDeleteJSONBody,
@@ -24,6 +25,7 @@ import type { DiscordMock } from "./mock.js";
 import { Permission } from "./payloads.js";
 import { ORDINARY } from "./references.js";
 import { respond, type RestHandler, type RestRequest } from "./rest.js";
+import { timeOf } from "./snowflake.js";
 import { archivedAnswer, writeSystemMessage } from "./threads.js";
 
 // Pin, bulk delete and reaction Routes. Sources: discord-api-docs resources/message (Get Channel
@@ -33,10 +35,7 @@ import { archivedAnswer, writeSystemMessage } from "./threads.js";
 // inferred, not checked.
 
 const MAX_PINS = 250; // 30003 "Maximum number of pins reached for the channel (250)"
-const DISCORD_EPOCH = 1420070400000n;
 const TWO_WEEKS_MS = 14 * 24 * 60 * 60 * 1000;
-
-const createdAt = (id: string) => Number((BigInt(id) >> 22n) + DISCORD_EPOCH);
 
 const unknownEmoji = () => respond.error(400, 10014, "Unknown Emoji");
 
@@ -173,6 +172,25 @@ export function registerMessageRoutes(
       ? { refused: respond.error(400, 10008, "Unknown Message") }
       : found;
   };
+  /** That the target is the message's author, as for a delete, is inferred, not checked. */
+  const auditPin = (
+    req: RestRequest,
+    action: AuditLogEvent,
+    channel: APIChannel,
+    message: APIMessage,
+  ) => {
+    if ("guild_id" in channel && channel.guild_id)
+      recordAudit(mock, state.requireGuild(channel.guild_id), {
+        action_type: action,
+        user_id: state.bot.id,
+        target_id: message.author.id,
+        options: {
+          channel_id: channel.id,
+          message_id: message.id,
+        } as APIAuditLogEntry["options"],
+        reason: reasonOf(req),
+      });
+  };
   const pin = authed((req) => {
     const { refused, channel, message } = pinTarget(req);
     if (refused) return refused;
@@ -195,6 +213,7 @@ export function registerMessageRoutes(
       type: MessageType.ChannelPinnedMessage,
       about: { channel_id: channel.id, message_id: message.id },
     });
+    auditPin(req, AuditLogEvent.MessagePin, channel, message);
     return respond.noContent();
   });
   const unpin = authed((req) => {
@@ -207,6 +226,7 @@ export function registerMessageRoutes(
     pinnedAt.delete(message.id);
     announcePins(channel);
     gateway.dispatchMessage("MESSAGE_UPDATE", message);
+    auditPin(req, AuditLogEvent.MessageUnpin, channel, message);
     return respond.noContent();
   });
   rest.route("PUT", "/channels/:channelId/messages/pins/:messageId", pin);
@@ -251,7 +271,7 @@ export function registerMessageRoutes(
       if (malformed || !ids) return malformed;
       const denied = mock.checkBotPerms(channel, Permission.ManageMessages);
       if (denied) return denied;
-      if (ids.some((id) => Date.now() - createdAt(id) > TWO_WEEKS_MS))
+      if (ids.some((id) => Date.now() - timeOf(id) > TWO_WEEKS_MS))
         return respond.error(
           400,
           50034,

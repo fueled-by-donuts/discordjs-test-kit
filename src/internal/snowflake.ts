@@ -7,6 +7,10 @@ export function snowflake(now = Date.now()): string {
   return (((BigInt(now) - DISCORD_EPOCH) << 22n) | increment).toString();
 }
 
+/** When `id` was made. */
+export const timeOf = (id: string) =>
+  Number((BigInt(id) >> 22n) + DISCORD_EPOCH);
+
 /** events/gateway#sharding-formula: "shard_id = (guild_id >> 22) % num_shards". */
 export function shardOf(guildId: string, shardCount: number): number {
   return Number((BigInt(guildId) >> 22n) % BigInt(shardCount));
