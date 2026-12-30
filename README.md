@@ -124,11 +124,11 @@ Runs your tests once without each permission they give the bot, and reports wher
 
 ## Discord API coverage
 
-The share of Discord's API the kit's tests reach at each release, counting the REST routes a bot can call and the gateway events. If your bot calls a route, or sends a field, the kit doesn't support, the test fails and names it. [What's missing](https://discordjs-test-kit.pages.dev/reference/missing/) lists the rest.
+The share of Discord's API the kit's tests reach, counting the REST routes a bot can call and the gateway events. If your bot calls a route, or sends a field, the kit doesn't support, the test fails and names it. [What's missing](https://discordjs-test-kit.pages.dev/reference/missing/) lists the rest.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/coverage-dark.svg">
-  <img alt="Coverage by release. REST routes: 93 of 213 at 0.1.0, 155 at 0.4.0, 165 at 0.6.0, 197 from 0.7.0 to 0.12.0. Gateway events: 51 of 79 at 0.1.0, 63 at 0.4.0, 64 at 0.6.0, 66 at 0.7.0, 67 from 0.10.0 to 0.12.0." src="docs/img/coverage-light.svg">
+  <img alt="REST routes: 197 of 213, 92%. Gateway events: 67 of 79, 85%." src="docs/img/coverage-light.svg">
 </picture>
 
 ## Docs

@@ -332,7 +332,7 @@ This file covers the docs site in `site/`. The README is read on GitHub and npm,
 
 - **Pictures:** none. A page shows a test and says what to notice in it.
 - **Icons:** the ones that come with Starlight, in the color of the words beside them: 14px, 16px and 20px in the header, 20px beside a group, 24px on the two links at the end of a page.
-- **Charts:** one, in the README, in GitHub's font and grays: blue is REST routes and orange is gateway events, each named at the end of its line. See `@docs/img/coverage-light.svg`.
+- **Charts:** one, in the README, in GitHub's font and grays: blue is REST routes and orange is gateway events, each a bar with its name and count above it. See `@docs/img/coverage-light.svg`.
 
 ## Voice & Content Strategy
 
