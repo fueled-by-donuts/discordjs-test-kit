@@ -11,6 +11,7 @@ The audit log has what an anti-raid bot listens for: channels, roles, webhooks, 
 - The bot can search a server's messages, set a Community server's welcome screen and onboarding, pause invites and DMs with `guild.setIncidentActions()`, list integrations, and schedule an event on a stage.
 - `alice.setPresence({ status: "online", activities: [game, customStatus] })`: a member does several things at once, each with its `details` and `state`.
 - `alice.createEvent(name, stage, start)` takes a stage.
+- `npx discordjs-test-kit instructions` prints the guide to writing a bot's tests for the installed version, for you or your coding agent.
 
 ### May fail tests that passed
 
