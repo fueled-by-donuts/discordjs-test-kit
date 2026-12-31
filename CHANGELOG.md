@@ -20,6 +20,7 @@
 
 - `deferReply({ withResponse: true })` gives the bot the "thinking…" message, as Discord does. A bot that read `response.resource.message` after deferring, to measure its ping for one, crashed or stayed silent in a test and works on Discord.
 - A number or a boolean the bot sends as text, such as a slowmode of `"5"` from `process.env`, a button's `disabled: "false"` or a command's `required: "true"`, is read as Discord reads it.
+- A link such as `ftp://example.com` gets the one error Discord gives it; the kit gave two.
 - The bot can set how long a text channel's new threads stay open, and their slowmode.
 - A test that clicks on the bot's own discord.js `Message` is told to use `discord.waitForMessage`; it said the message was deleted.
 - When the bot defers and goes quiet, the message says it may be waiting on a timer or another service.

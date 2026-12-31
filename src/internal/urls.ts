@@ -22,14 +22,13 @@ function isHost(host: string): boolean {
   );
 }
 
-function isWellFormed(url: string, schemes: string[]): boolean {
-  const scheme = /^([a-z]+):\/\//i.exec(url)?.[1]?.toLowerCase();
-  if (!scheme || !schemes.includes(scheme) || /\s/.test(url)) return false;
+function isWellFormed(url: string): boolean {
+  const [, scheme, rest] = /^([a-z]+):\/\/(.*)$/i.exec(url) ?? [];
+  if (!scheme || /\s/.test(url)) return false;
   // discord://-/settings has no host to check.
-  return (
-    !WEB.includes(scheme) ||
-    (URL.canParse(url) && isHost(new URL(url).hostname))
-  );
+  if (scheme.toLowerCase() === "discord") return true;
+  const asWeb = `http://${rest}`;
+  return URL.canParse(asWeb) && isHost(new URL(asWeb).hostname);
 }
 
 /**
@@ -42,21 +41,23 @@ export function urlProblem(
   schemes: string[] = [],
 ): Problem[] {
   const url = String(value).trim();
-  if (isWellFormed(url, schemes.length ? schemes : WEB)) return [];
+  const allowed = schemes.length ? schemes : WEB;
+  const scheme = url.split("://")[0]!.toLowerCase();
+  // ftp://a.com has the wrong scheme only; ftp://a.b isn't well formed either (2026-12-31).
   const malformed = {
     path,
     code: "URL_TYPE_INVALID_URL",
     message: "Not a well formed URL.",
   };
-  const scheme = url.split("://")[0]!.toLowerCase();
-  return !schemes.length || schemes.includes(scheme)
-    ? [malformed]
-    : [
-        {
-          path,
-          code: "URL_TYPE_INVALID_SCHEME",
-          message: `Scheme "${scheme}" is not supported. Scheme must be one of (${schemes.map((s) => `'${s}'`).join(", ")}).`,
-        },
-        malformed,
-      ];
+  const problems = isWellFormed(url) ? [] : [malformed];
+  if (allowed.includes(scheme)) return problems;
+  if (!schemes.length) return [malformed];
+  return [
+    {
+      path,
+      code: "URL_TYPE_INVALID_SCHEME",
+      message: `Scheme "${scheme}" is not supported. Scheme must be one of (${schemes.map((s) => `'${s}'`).join(", ")}).`,
+    },
+    ...problems,
+  ];
 }
