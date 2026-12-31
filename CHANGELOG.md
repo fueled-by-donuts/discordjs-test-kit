@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.13.0
 
-The audit log has what an anti-raid bot listens for: channels, roles, webhooks, invites, threads, pins and overwrites. A test can play the raider, or a customer who buys, cancels and gets a refund. 24 more open-source bots were run on the kit, and what they turned up was checked against a real Discord server.
+The audit log has what an anti-raid bot listens for: channels, roles, webhooks, invites, threads, pins and overwrites. A test can play the raider, or a customer who buys, cancels and gets a refund. 36 more open-source bots were run on the kit, and most of what they turned up was checked against a real Discord server.
 
 ### New
 
@@ -31,7 +31,14 @@ The audit log has what an anti-raid bot listens for: channels, roles, webhooks, 
 ### Fixes
 
 - A button's `style` sent as text, such as `"5"`, was refused.
+- Commands registered from a saved file that has an `id` field kept that id, so with an empty one each command replaced the one before. A new command always gets an id of its own. In a full list, an `id` has to be a registered command's, and renames it.
+- `autocomplete` on a user, channel, role or yes/no option is left out, as on Discord.
+- Asking for something with an empty id, such as `client.fetchWebhook("")` when a server has no webhook set, is refused with 404, as on Discord. It failed the test as a request the kit doesn't know.
+- An emoji with an empty `id` in a button or a menu is refused for its id.
+- When a command's option gets a value that isn't one of its choices, the error lists the values to use, not only the names members see.
 - Clicking on a message that isn't there says so, where it was a TypeError.
+- A bot that asks for every member without the `GuildMembers` intent gets no answer, as on Discord, and the failed test says that's why. `failOnBotErrors: false` lets such a bot be tested; it couldn't be before.
+- When a test fills a form and the bot didn't open one, the error says what the bot answered instead, such as "Slow down".
 
 ## 0.12.0
 
