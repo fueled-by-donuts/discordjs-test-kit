@@ -1743,6 +1743,7 @@ class Discord {
   }
 
   /** For `check-permissions`: what the bot got wrong in this test. */
+  // oxlint-disable-next-line no-unused-private-class-members -- the `discord` fixture calls it by name
   private async record(folder: string, task: RunnerTask) {
     await this.mock.waitForIdle().catch(() => {});
     const { journal } = this.mock;
@@ -1763,6 +1764,7 @@ class Discord {
     });
   }
 
+  // oxlint-disable-next-line no-unused-private-class-members -- the `discord` fixture calls it by name
   private async close(): Promise<void> {
     // A bot often does more after the answer the test waited for, and may crash on it.
     if (this.client)
