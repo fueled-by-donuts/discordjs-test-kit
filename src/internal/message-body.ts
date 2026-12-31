@@ -37,7 +37,7 @@ import { pingsOf, textDisplaysIn } from "./pings.js";
 import { pollFrom } from "./polls.js";
 import { referenceOf } from "./references.js";
 import { respond, type RestResponse, type Upload } from "./rest.js";
-import { STANDARD_STICKERS } from "./standard-stickers.js";
+import { standardStickerItem } from "./standard-stickers.js";
 import type { MessageInput } from "./state.js";
 import { addMentionedToPrivateThread } from "./threads.js";
 
@@ -297,7 +297,7 @@ export function newMessage(
     const own = guild?.stickers.get(id);
     return own
       ? [{ id, name: own.name, format_type: own.format_type }]
-      : (STANDARD_STICKERS.get(id) ?? []);
+      : (standardStickerItem(id) ?? []);
   });
   if (stickers.length < stickerIds.length)
     return { answer: respond.error(400, 50081, "Cannot use this sticker") };

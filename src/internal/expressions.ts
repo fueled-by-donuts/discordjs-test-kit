@@ -21,7 +21,7 @@ import type { DiscordMock } from "./mock.js";
 import { computePermissions, Permission } from "./payloads.js";
 import { respond, type RestHandler, type RestResponse } from "./rest.js";
 import { snowflake } from "./snowflake.js";
-import { STANDARD_STICKERS } from "./standard-stickers.js";
+import { STANDARD_STICKERS, STICKER_PACKS } from "./standard-stickers.js";
 import type { GuildRecord } from "./state.js";
 
 // Custom emojis and guild stickers ("expressions"). Sources: discord-api-docs resources/emoji
@@ -411,9 +411,25 @@ export function registerExpressionRoutes(
           return rest.gap("a sticker from a guild the bot isn't in");
         return respond.json(shown(sticker, false));
       }
-      return STANDARD_STICKERS.has(req.params.stickerId!)
-        ? rest.gap("a standard sticker")
-        : unknownSticker();
+      const standard = STANDARD_STICKERS.get(req.params.stickerId!);
+      return standard ? respond.json(standard) : unknownSticker();
+    }),
+  );
+
+  // List Sticker Packs and Get Sticker Pack, with the test guild's 404 and 50035 (2026-12-31).
+  rest.route(
+    "GET",
+    "/sticker-packs",
+    authed(() => respond.json({ sticker_packs: STICKER_PACKS })),
+  );
+  rest.route(
+    "GET",
+    "/sticker-packs/:packId",
+    authed((req) => {
+      const pack = STICKER_PACKS.find(({ id }) => id === req.params.packId);
+      return pack
+        ? respond.json(pack)
+        : respond.error(404, 10061, "Unknown sticker pack");
     }),
   );
 
