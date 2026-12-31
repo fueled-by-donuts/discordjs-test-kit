@@ -136,6 +136,12 @@ The share of Discord's API the kit's tests reach, counting the REST routes a bot
   <img alt="REST routes: 205 of 213, 96%. Gateway events: 76 of 79, 96%." src="docs/img/coverage-light.svg">
 </picture>
 
+## Updating
+
+A new minor version can fail a test that passed, when the kit learns that Discord refuses something your bot does. The [changelog](CHANGELOG.md) lists each one under "May fail tests that passed". Patch versions aren't meant to.
+
+To get patches only, install with a tilde: `"discordjs-test-kit": "~0.13.0"`.
+
 ## Docs
 
 The docs are at [discordjs-test-kit.pages.dev](https://discordjs-test-kit.pages.dev/), and [llms.txt](https://discordjs-test-kit.pages.dev/llms.txt) lists every page as Markdown for agents.

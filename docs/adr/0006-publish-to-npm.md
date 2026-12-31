@@ -12,6 +12,6 @@ Decided with JP 2026-11-18.
 
 ## Consequences
 
-- The facade (ADR 0005) is now a public API under semver. A breaking change to it needs a major version (a minor one while we're on 0.x).
+- The facade (ADR 0005) is now a public API under semver. A breaking change to it needs a major version (a minor one while we're on 0.x). ADR 0010 says what a change to the Mock's answers needs.
 - discord.js support is a promise: the peer range `^14.26.4` is tested in CI on the oldest and newest versions.
 - `prepublishOnly` runs typecheck, lint, the format check and the tests, and `prepack` builds `dist`, so a publish can't ship what CI would reject.
