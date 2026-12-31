@@ -27,6 +27,7 @@ import { messageEdit, newMessage } from "./message-body.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, Permission } from "./payloads.js";
 import { respond, type RestHandler, type RestRequest } from "./rest.js";
+import { fromSlack } from "./slack.js";
 import { snowflake } from "./snowflake.js";
 import type { WebhookRecord } from "./state.js";
 import { openPost, unarchive } from "./threads.js";
@@ -384,7 +385,7 @@ export function registerWebhookRoutes(
   // message, and so does one with a file ("Treated as `true` when the request includes file
   // attachments"), otherwise 204. `thread_id` is a thread of the webhook's channel, which a message opens again;
   // `thread_name` and `applied_tags` start a post in a forum. The codes are RESTJSONErrorCodes' (220001-220003).
-  rest.route("POST", "/webhooks/:webhookId/:token", (req) => {
+  const execute = (req: RestRequest) => {
     if (isApp(req)) return undefined;
     const { refused, webhook } = named(req);
     if (refused) return refused;
@@ -455,6 +456,30 @@ export function registerWebhookRoutes(
     return req.query.get("wait") === "true" || req.files.length
       ? respond.json(message)
       : respond.noContent();
+  };
+  rest.route("POST", "/webhooks/:webhookId/:token", execute);
+
+  // Execute Slack-Compatible Webhook: a page that says "ok", with or without `wait` (test guild,
+  // 2026-12-31). discord.js reads only JSON, so its sendSlackMessage resolves to false on Discord too.
+  rest.route("POST", "/webhooks/:webhookId/:token/slack", (req) => {
+    if (isApp(req)) return undefined;
+    const { refused: unknown } = named(req);
+    if (unknown) return unknown;
+    const { refused, body } = fromSlack(req.body);
+    if (refused) return refused;
+    const answer = execute({ ...req, body });
+    if (!answer) return answer;
+    const { code } = (answer.body ?? {}) as { code?: number };
+    // Its problems would name the fields of the message this became, not of the one sent.
+    if (code === 50035) return rest.gap("a Slack message past a limit");
+    if (answer.status >= 400) return answer;
+    return {
+      status: 200,
+      file: {
+        data: new TextEncoder().encode("ok"),
+        contentType: "text/html; charset=utf-8",
+      },
+    };
   });
 
   // Get, Edit and Delete Webhook Message (docs.discord.food/resources/webhook): a message this
