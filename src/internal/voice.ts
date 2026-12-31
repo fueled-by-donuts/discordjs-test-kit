@@ -4,11 +4,13 @@ import {
   GatewayIntentBits,
   type APIVoiceState,
   type APIChannel,
+  type APIUser,
 } from "discord-api-types/v10";
 import { formError, tooLong } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, Permission } from "./payloads.js";
 import { respond, type RestHandler } from "./rest.js";
+import { wall } from "./runnable-clock.js";
 import type { GuildRecord } from "./state.js";
 import { VOICE_REGIONS } from "./voice-regions.js";
 
@@ -425,4 +427,65 @@ export function registerVoiceRoutes(
       return respond.noContent();
     }),
   );
+}
+
+/** 20 ms of a 400 Hz tone, encoded by libopus (48 kHz, stereo). */
+const TONE = Buffer.from(
+  "TIgCdBkJgIg69RSNbdVUXeJKBKHhG03w7cT0321WHlZlrgHtvVZ0f0uX3El5zuiGoCpdkewX",
+  "base64",
+);
+const READY_WITHIN_MS = 2000;
+
+/**
+ * `user` speaks in the voice channel they're in, for the bot to hear: `frames` of Opus, or a second of a
+ * tone. Resolves once it's all sent.
+ */
+export async function speak(
+  mock: DiscordMock,
+  guild: GuildRecord,
+  user: APIUser,
+  frames: Uint8Array[] = Array.from({ length: 50 }, () => TONE),
+) {
+  const cant = (why: string) =>
+    new Error(`discordjs-test-kit: ${user.username} can't speak: ${why}`);
+  const voice = voiceStateOf(mock, guild, user.id);
+  if (!voice?.channel_id)
+    throw cant("they aren't in voice. Call joinVoice first");
+  const channel = mock.state.requireChannel(voice.channel_id);
+  const name = channel.name ?? channel.id;
+  if (voice.mute) throw cant("they're muted");
+  if (voice.suppress) throw cant(`they're in the audience of ${name}`);
+  const perms = computePermissions(mock.state, guild, user.id, channel);
+  if (!(perms & Permission.Speak))
+    throw cant(`they don't have Speak in ${name}`);
+
+  // A command that makes the bot join can be answered before its connection is ready.
+  const deadline = wall.now() + READY_WITHIN_MS;
+  const ready = () => {
+    const session = mock.voiceServer.sessions.get(guild.id);
+    return session?.channelId === channel.id && session.socket && session.mode
+      ? session
+      : undefined;
+  };
+  while (!ready() && wall.now() < deadline)
+    await new Promise<void>((resolve) => wall.setTimeout(resolve, 10));
+  const session = ready();
+  if (!session)
+    throw cant(
+      `the bot has no voice connection in ${name}, so it can't hear them`,
+    );
+  // That Discord sends no sound to someone deafened is inferred, not checked. @discordjs/voice joins deafened
+  // by default (joinVoiceChannel's selfDeaf).
+  const bot = voiceStateOf(mock, guild, mock.state.bot.id);
+  if (bot?.self_deaf || bot?.deaf)
+    throw cant(
+      bot.self_deaf
+        ? "the bot joined deafened, so it hears nobody. joinVoiceChannel does that unless it's given selfDeaf: false"
+        : "the bot was deafened, so it hears nobody",
+    );
+  if (session.mode !== "aead_aes256_gcm_rtpsize")
+    throw cant(
+      `the bot's voice connection uses ${session.mode}, and the kit only sends aead_aes256_gcm_rtpsize`,
+    );
+  await mock.voiceServer.speak(session, user.id, frames);
 }

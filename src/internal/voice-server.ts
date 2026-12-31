@@ -1,4 +1,9 @@
-import { createDecipheriv, randomBytes, randomInt } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  randomBytes,
+  randomInt,
+} from "node:crypto";
 import { createSocket, type RemoteInfo, type Socket } from "node:dgram";
 import { EventEmitter, once } from "node:events";
 import { createServer, type Server } from "node:https";
@@ -9,6 +14,7 @@ import {
 } from "discord-api-types/voice/v8";
 import { WebSocketServer, type WebSocket } from "ws";
 import { trustedCertificate } from "./certificate.js";
+import { wall } from "./runnable-clock.js";
 
 // The voice server a bot's voice connection (@discordjs/voice) talks to. Source: Discord's docs,
 // topics/voice-connections: Hello (op 8, with `v`), Identify (op 0) answered by Ready (op 2: ssrc,
@@ -24,8 +30,8 @@ import { trustedCertificate } from "./certificate.js";
 // otherwise, inferred, not checked); the call then runs at dave_protocol_version 0, transport
 // encryption only, which the docs allow ("any non-discontinued protocol version equal to or less
 // than your supported protocol version"). Resume (op 7) and other opcodes the bot sends are Gaps.
-// Other users' audio and Speaking aren't sent, and xchacha20 packets aren't decrypted: in that mode
-// every packet counts as sound.
+// xchacha20 packets aren't encrypted or decrypted: in that mode every packet of the bot's counts as sound, and
+// it can't hear members. Nor is Client Disconnect, which Discord sends when someone leaves the call.
 
 const MODES = ["aead_aes256_gcm_rtpsize", "aead_xchacha20_poly1305_rtpsize"];
 const SILENCE = Buffer.from([0xf8, 0xff, 0xfe]);
@@ -45,7 +51,25 @@ export interface VoiceSession {
   secretKey?: Buffer;
   /** RTP packets that carried sound, not silence. */
   soundPackets: number;
+  /** Sends the bot a numbered payload on `socket`. */
+  send?: (op: number, d: unknown) => void;
+  /** Where the bot receives sound: what IP discovery came from. */
+  address?: { host: string; port: number };
+  /** Each member who has spoken, by user id. */
+  readonly speakers: Map<string, Speaker>;
+  /** Packets sent to the bot, which number their nonces. */
+  sent: number;
 }
+
+interface Speaker {
+  ssrc: number;
+  sequence: number;
+  timestamp: number;
+}
+
+/** 20 ms of sound at Opus' 48 kHz. */
+const FRAME_MS = 20;
+const FRAME_SAMPLES = 960;
 
 export class VoiceServer extends EventEmitter<{ sound: [VoiceSession] }> {
   private https?: Server;
@@ -100,6 +124,8 @@ export class VoiceServer extends EventEmitter<{ sound: [VoiceSession] }> {
       token: randomBytes(8).toString("hex"),
       ssrc: randomInt(1, 2 ** 31),
       soundPackets: 0,
+      speakers: new Map(),
+      sent: 0,
     };
     this.sessions.set(guildId, session);
     return session;
@@ -115,6 +141,34 @@ export class VoiceServer extends EventEmitter<{ sound: [VoiceSession] }> {
     this.sessions.delete(guildId);
     if (alone) socket?.close(4022, "Disconnected: Call terminated.");
     else socket?.close(4014, "Disconnected.");
+  }
+
+  /**
+   * Sends the bot `frames` from `userId`, one each 20 ms: Speaking (op 5) with who has which SSRC, then an
+   * RTP packet per frame, then "five frames of silence" (docs.discord.food/topics/voice-connections). Whether
+   * a second Speaking tells the end isn't documented, so none is sent. Discord's packets have a header
+   * extension too, which @discordjs/voice drops; these don't.
+   */
+  async speak(session: VoiceSession, userId: string, frames: Uint8Array[]) {
+    const speaker: Speaker = session.speakers.get(userId) ?? {
+      ssrc: randomInt(1, 2 ** 31),
+      sequence: randomInt(2 ** 16),
+      timestamp: randomInt(2 ** 31),
+    };
+    session.speakers.set(userId, speaker);
+    const d = { user_id: userId, ssrc: speaker.ssrc, speaking: 1 };
+    session.send?.(VoiceOpcodes.Speaking, d);
+    const start = wall.now();
+    const packets = [...frames, ...Array.from({ length: 5 }, () => SILENCE)];
+    for (const [i, frame] of packets.entries()) {
+      await new Promise<void>((resolve) =>
+        wall.setTimeout(resolve, start + (i + 1) * FRAME_MS - wall.now()),
+      );
+      // The bot left, or the test ended.
+      if (!session.socket || !session.address) return;
+      const { host, port } = session.address;
+      this.udp!.send(encrypt(session, speaker, frame), port, host);
+    }
   }
 
   private onConnection(socket: WebSocket) {
@@ -166,6 +220,7 @@ export class VoiceServer extends EventEmitter<{ sound: [VoiceSession] }> {
         this.refusals.delete(found.guildId);
         session.socket?.close(4014, "Disconnected.");
         session.socket = socket;
+        session.send = send;
         session.dropped = false;
         const { port } = this.udp!.address();
         return send(VoiceOpcodes.Ready, {
@@ -213,6 +268,10 @@ export class VoiceServer extends EventEmitter<{ sound: [VoiceSession] }> {
       reply.writeUInt32BE(packet.readUInt32BE(4), 4);
       reply.write(from.address, 8, "utf8");
       reply.writeUInt16BE(from.port, 72);
+      const asking = [...this.sessions.values()].find(
+        (s) => s.ssrc === packet.readUInt32BE(4),
+      );
+      if (asking) asking.address = { host: from.address, port: from.port };
       this.udp!.send(reply, from.port, from.address);
       return;
     }
@@ -236,6 +295,28 @@ export class VoiceServer extends EventEmitter<{ sound: [VoiceSession] }> {
     this.https?.close();
     this.udp?.close();
   }
+}
+
+/** An aead_aes256_gcm_rtpsize packet of `opus`, laid out as `decrypt` reads it. */
+function encrypt(session: VoiceSession, speaker: Speaker, opus: Uint8Array) {
+  const header = Buffer.alloc(12);
+  header.writeUInt16BE(0x80_78, 0);
+  header.writeUInt16BE(speaker.sequence, 2);
+  header.writeUInt32BE(speaker.timestamp, 4);
+  header.writeUInt32BE(speaker.ssrc, 8);
+  speaker.sequence = (speaker.sequence + 1) % 2 ** 16;
+  speaker.timestamp = (speaker.timestamp + FRAME_SAMPLES) % 2 ** 32;
+  const nonce = Buffer.alloc(12);
+  nonce.writeUInt32BE(++session.sent, 0);
+  const cipher = createCipheriv("aes-256-gcm", session.secretKey!, nonce);
+  cipher.setAAD(header);
+  return Buffer.concat([
+    header,
+    cipher.update(opus),
+    cipher.final(),
+    cipher.getAuthTag(),
+    nonce.subarray(0, 4),
+  ]);
 }
 
 /**

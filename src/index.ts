@@ -71,6 +71,7 @@ import {
 } from "./internal/scheduled-events.js";
 import { acceptRules, requireAcceptedRules } from "./internal/screening.js";
 import { shardOf } from "./internal/snowflake.js";
+import { speak } from "./internal/voice.js";
 import { userCreatesWebhook } from "./internal/webhooks.js";
 
 export { respond } from "./internal/rest.js";
@@ -615,6 +616,20 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
    * ```
    */
   leaveVoice(): void;
+  /**
+   * Speaks in the voice channel they're in, for a bot that records or transcribes voice. Resolves once
+   * it's all sent. Without `audio` it's a second of a tone; `audio` is a list of Opus packets of 20 ms
+   * each. The bot has to be in that channel and not deafened: `joinVoiceChannel` deafens it unless it's given
+   * `selfDeaf: false`.
+   * @example
+   * ```ts
+   * alice.joinVoice(lobby);
+   * await alice.runCommand(general, "record");
+   * await alice.speak();
+   * await discord.waitForMessage(general, "Recorded Alice");
+   * ```
+   */
+  speak(audio?: Uint8Array[]): Promise<void>;
   /**
    * Creates an invite to `channel` and returns its code; the bot hears `inviteCreate` when it has
    * Manage Channels there. Pass the code to `discord.member(…, { invite })` for someone to join.
@@ -2296,6 +2311,11 @@ class MemberActor {
   leaveVoice(): void {
     this.markAction();
     this.mock.joinVoice(this.guild(), this.user(), null);
+  }
+
+  async speak(audio?: Uint8Array[]): Promise<void> {
+    this.markAction();
+    await speak(this.mock, this.guild(), this.user(), audio);
   }
 
   lockThread(thread: Thread): void {

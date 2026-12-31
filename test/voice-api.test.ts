@@ -2,6 +2,7 @@ import { Readable } from "node:stream";
 import {
   createAudioPlayer,
   createAudioResource,
+  EndBehaviorType,
   joinVoiceChannel,
   StreamType,
 } from "@discordjs/voice";
@@ -105,4 +106,86 @@ it("says why it didn't hear the bot", async () => {
     "didn't hear the bot in lobby within 2s: the bot has no voice connection in that server",
   );
   expect(discord.botVoiceChannel(server)).toBeNull();
+});
+
+/** A bot whose /record joins the member and says how much of their voice it heard. */
+async function recorder(join: { selfDeaf?: boolean }) {
+  const discord = await createDiscord();
+  const server = discord.guild("g");
+  const general = discord.textChannel(server, "general");
+  const lobby = discord.voiceChannel(server, "lobby");
+  const alice = discord.member(server, "alice");
+  const client = new Client({
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates],
+    ...discord.clientOptions,
+  });
+  const heard: Buffer[] = [];
+  client.on(Events.InteractionCreate, async (interaction) => {
+    if (!interaction.isChatInputCommand()) return;
+    const member = interaction.member as GuildMember;
+    const { receiver } = joinVoiceChannel({
+      channelId: member.voice.channelId!,
+      guildId: member.guild.id,
+      adapterCreator: member.guild.voiceAdapterCreator,
+      ...join,
+    });
+    receiver.speaking.once("start", (userId) => {
+      const voice = receiver.subscribe(userId, {
+        end: { behavior: EndBehaviorType.AfterSilence, duration: 100 },
+      });
+      voice.on("data", (packet: Buffer) => heard.push(packet));
+      voice.once("end", () => void interaction.followUp(`Heard <@${userId}>`));
+    });
+    await interaction.reply("Listening");
+  });
+  await discord.start(client, {
+    commands: [{ name: "record", description: "Record" }],
+    permissions:
+      Permission.ViewChannel | Permission.Connect | Permission.SendMessages,
+  });
+  return { discord, server, general, lobby, alice, heard };
+}
+
+it("lets a member speak to a bot that records", async () => {
+  // Arrange
+  const { discord, general, lobby, alice, heard } = await recorder({
+    selfDeaf: false,
+  });
+  const audio = Array.from({ length: 10 }, (_, i) =>
+    Buffer.from([0xfc, 0xff, 0xfe, i]),
+  );
+  alice.joinVoice(lobby);
+  await alice.runCommand(general, "record");
+
+  // Act
+  await alice.speak(audio);
+
+  // Assert
+  await discord.waitForMessage(general, `Heard <@${alice.id}>`);
+  const spoken = heard.filter((packet) => packet.length === 4);
+  expect(spoken.length).toBeGreaterThan(5);
+  expect(spoken).toEqual(audio.slice(-spoken.length));
+});
+
+it("says why the bot can't hear a member", async () => {
+  // Arrange
+  const { discord, server, general, lobby, alice } = await recorder({});
+  const mia = discord.member(server, "mia");
+  const bob = discord.member(server, "bob");
+  discord.deny(lobby, bob, Permission.Speak);
+  mia.joinVoice(discord.voiceChannel(server, "music"));
+  bob.joinVoice(lobby);
+
+  // Act
+  const outside = alice.speak();
+  await expect(outside).rejects.toThrow("they aren't in voice");
+  alice.joinVoice(lobby);
+  await alice.runCommand(general, "record");
+
+  // Assert
+  await expect(alice.speak()).rejects.toThrow("given selfDeaf: false");
+  await expect(bob.speak()).rejects.toThrow("they don't have Speak in lobby");
+  await expect(mia.speak()).rejects.toThrow(
+    "the bot has no voice connection in music",
+  );
 });

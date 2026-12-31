@@ -427,7 +427,8 @@ These were measured on a real server.
 - Joining the channel it's already in sends `VOICE_STATE_UPDATE` alone.
 - When the bot is moved or disconnected, its voice connection closes: 4014 when others stay in the call, 4022 when it was alone. A move sends a new `VOICE_SERVER_UPDATE`.
 - The bot must offer DAVE, Discord's end-to-end encryption, otherwise 4017 (inferred). The call then runs without it, because the kit doesn't have the MLS group it needs.
-- Resuming a voice connection and other users' audio are not supported, or not sent.
+- Members speak with `speak()`: the bot gets Speaking, then an RTP packet each 20 ms and five of silence. A muted member, one without Speak, or one in a stage's audience can't. A deafened bot hears nobody (inferred).
+- Resuming a voice connection is not supported. The bot isn't told when a member who spoke leaves the call (opcode 13).
 - A Lavalink bot gets the events it forwards. The Lavalink node itself isn't part of the kit.
 
 ## Scheduled events
