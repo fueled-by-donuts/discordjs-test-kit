@@ -6,10 +6,14 @@
 import { once } from "node:events";
 import {
   ActionRowBuilder,
+  ButtonStyle,
   Client,
+  ComponentType,
+  ContainerBuilder,
   EmbedBuilder,
   Events,
   GatewayIntentBits,
+  MessageFlags,
   ModalBuilder,
   REST,
   Routes,
@@ -101,7 +105,7 @@ it("refuses what a member can't post, by name", async () => {
     "Alice can't post embeds: only a bot can, such as one made with bot: true",
   );
   expect(poll).toThrow(
-    "Carl-bot can't post poll: a post takes content, files, replyTo, embeds",
+    "Carl-bot can't post poll: a post takes content, files, replyTo, embeds, components",
   );
   expect(discord.messages(general)).toEqual([]);
 });
@@ -396,4 +400,66 @@ it("starts a thread from a message with the slowmode the bot asked for", async (
 
   const seen = await client.channels.fetch(thread.id, { force: true });
   expect(seen?.isThread() && seen.rateLimitPerUser).toBe(5);
+});
+
+it("lets another bot post containers and buttons, and edit them in place", async () => {
+  // Arrange
+  const discord = await createDiscord();
+  const server = discord.guild("SIN");
+  const general = discord.textChannel(server, "general");
+  const alice = discord.member(server, "Alice");
+  const otherBot = discord.member(server, "Carl-bot", { bot: true });
+  const { client } = createBot(discord.clientOptions);
+  await discord.start(client);
+  const seen = once(client, Events.MessageCreate);
+  const edited = once(client, Events.MessageUpdate);
+  const says = (text: string) => ({
+    components: [
+      new ContainerBuilder().addTextDisplayComponents((display) =>
+        display.setContent(text),
+      ),
+    ],
+  });
+  const row = {
+    type: ComponentType.ActionRow as const,
+    components: [
+      {
+        type: ComponentType.Button as const,
+        style: ButtonStyle.Primary as const,
+        label: "Join",
+        custom_id: "join",
+      },
+    ],
+  };
+
+  // Act
+  const tree = otherBot.post(general, says(`Watered by <@${alice.id}>`));
+  const [message] = (await seen) as [Message];
+  const pinged = [...message.mentions.users.keys()];
+  otherBot.editMessage(tree, says("Dry again"));
+
+  // Assert
+  expect(message.flags.has(MessageFlags.IsComponentsV2)).toBe(true);
+  expect(pinged).toEqual([alice.id]);
+  const [, after] = (await edited) as [unknown, Message];
+  expect(JSON.stringify(after.components)).toContain("Dry again");
+  const poll = otherBot.post(general, {
+    content: "Join us",
+    components: [row],
+  });
+  otherBot.editMessage(poll, "Join them");
+  expect(poll.components).toHaveLength(1);
+  await expect(async () => alice.click(poll, "Join")).rejects.toThrow(
+    "it's Carl-bot's, so Discord tells Carl-bot and not your bot",
+  );
+  expect(() =>
+    otherBot.post(general, { content: "hi", ...says("there") }),
+  ).toThrow("can't post content or embeds with containers");
+  expect(() =>
+    otherBot.post(general, {
+      components: [
+        { ...row, components: [...row.components, ...row.components] },
+      ],
+    }),
+  ).toThrow("COMPONENT_CUSTOM_ID_DUPLICATED");
 });

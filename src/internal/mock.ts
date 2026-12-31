@@ -31,6 +31,7 @@ import {
   type APIEmbed,
   type APIGuildMember,
   type APIMessage,
+  type APIMessageTopLevelComponent,
   type APIMessageComponent,
   type APIModalInteractionResponseCallbackData,
   type APIOverwrite,
@@ -76,6 +77,7 @@ import {
   guildEntryPoint,
   tooManyCommands,
 } from "./command-rules.js";
+import { componentTexts } from "./component-rules.js";
 import {
   childrenOf,
   COLLAPSIBLE,
@@ -115,6 +117,7 @@ import {
 } from "./limits.js";
 import { banUser, kickMember, registerMemberRoutes } from "./members.js";
 import { messageEdit, newMessage } from "./message-body.js";
+import { messageProblems } from "./message-rules.js";
 import { registerMessageRoutes } from "./messages.js";
 import {
   closePeriod,
@@ -131,7 +134,7 @@ import {
   withoutContent,
 } from "./payloads.js";
 import { registerPermissionRoutes } from "./permissions.js";
-import { pingsOf } from "./pings.js";
+import { pingsOf, textDisplaysIn } from "./pings.js";
 import { registerPollRoutes, removeVote, vote } from "./polls.js";
 import { ORDINARY } from "./references.js";
 import {
@@ -212,11 +215,24 @@ export interface UserMessage {
   replyTo?: APIMessage | undefined;
 }
 
-/** What another bot posts: what a member can, and embeds. */
+/** What another bot posts: what a member can, embeds and components. */
 export interface BotMessage extends UserMessage {
   /** Plain objects or discord.js builders. */
   embeds?: readonly (APIEmbed | { toJSON(): APIEmbed })[] | undefined;
+  /**
+   * Rows of buttons and menus, or containers, sections and text displays, which take the place of
+   * `content` and `embeds`. Plain objects or discord.js builders.
+   */
+  components?:
+    | readonly (
+        | APIMessageTopLevelComponent
+        | { toJSON(): APIMessageTopLevelComponent }
+      )[]
+    | undefined;
 }
+
+/** What another bot changes in its message. What it leaves out stays. */
+export type BotEdit = Pick<BotMessage, "content" | "embeds" | "components">;
 
 export interface DiscordMockOptions {
   /** Privileged intents enabled "in the developer portal". Default: all three. */
@@ -1574,8 +1590,12 @@ export class DiscordMock {
       deleteOwnMessage: (message: APIMessage) =>
         this.userDeletesMessage(user, message),
       /** Edits their own message's text, announced as MESSAGE_UPDATE. */
-      editOwnMessage: (message: APIMessage, content: string) =>
-        this.userEditsMessage(user, message, content),
+      editOwnMessage: (message: APIMessage, edit: string | BotEdit) =>
+        this.userEditsMessage(
+          user,
+          message,
+          typeof edit === "string" ? { content: edit } : edit,
+        ),
       react: (message: APIMessage, emoji: string) =>
         this.userReacts(user, message, emoji),
       unreact: (message: APIMessage, emoji: string) =>
@@ -1717,28 +1737,48 @@ export class DiscordMock {
   }
 
   /**
-   * A member edits their own message's text. Discord's docs, topics/threads: no edits in an
-   * archived thread. Announced as MESSAGE_UPDATE with edited_timestamp set.
+   * A member edits their own message's text; a bot, its embeds and components too. Discord's docs,
+   * topics/threads: no edits in an archived thread. Announced as MESSAGE_UPDATE with edited_timestamp set.
    */
-  private userEditsMessage(
-    user: APIUser,
-    message: APIMessage,
-    content: string,
-  ) {
+  private userEditsMessage(user: APIUser, message: APIMessage, edit: BotEdit) {
     const channel = this.state.requireChannel(message.channel_id);
-    this.requireMembership(user, channel, 0n, `edit ${shown(message)}`);
+    this.requireMembership(
+      user,
+      channel,
+      partsNeed(edit),
+      `edit ${shown(message)}`,
+    );
     if (message.author.id !== user.id)
       throw new Error(
         `discordjs-test-kit: ${user.username} can't edit ${shown(message)}: it's not theirs`,
       );
     this.requireUnarchived(user, channel, `edit ${shown(message)}`);
-    const written = content.trim();
+    onlyTakes(user, "edit a message's", edit, [
+      "content",
+      ...(user.bot ? BOTS_ONLY : []),
+    ]);
+    const { embeds, components } = botParts(user, edit);
+    const before = this.state.requireMessage(channel.id, message.id);
+    const written = edit.content?.trim() ?? before.content;
+    const flags =
+      (before.flags ?? 0) | (components && isV2(components) ? V2 : 0);
+    requireSendable(user, {
+      content: written,
+      embeds: embeds ?? before.embeds,
+      components: components ?? before.components ?? [],
+      flags,
+    });
     const updated = this.state.updateMessage(channel.id, message.id, {
       content: written,
+      ...(embeds && { embeds }),
+      ...(components && { components, flags }),
       ...pingsOf(this.state, {
         channel,
         authorId: user.id,
-        texts: [written],
+        texts: [
+          written,
+          ...textDisplaysIn(components ?? before.components ?? []),
+        ],
         repliedTo: message.referenced_message?.author,
       }),
     });
@@ -1763,21 +1803,16 @@ export class DiscordMock {
       "post",
     );
     this.requireUnlocked(user, channel);
-    // Types stop these. In JavaScript, a field left out in silence would fail the test for another reason.
-    const takes = [
+    onlyTakes(user, "post", input, [
       "content",
       "files",
       "replyTo",
-      ...(user.bot ? ["embeds"] : []),
-    ];
-    const other = Object.entries(input).find(
-      ([field, value]) => value !== undefined && !takes.includes(field),
-    )?.[0];
-    if (other)
-      throw new Error(
-        `discordjs-test-kit: ${user.username} can't post ${other}: ${other === "embeds" ? "only a bot can, such as one made with bot: true" : `a post takes ${takes.join(", ")}`}`,
-      );
+      ...(user.bot ? BOTS_ONLY : []),
+    ]);
     const content = (input.content ?? "").trim();
+    const { embeds = [], components = [] } = botParts(user, input);
+    const flags = isV2(components) ? V2 : 0;
+    requireSendable(user, { content, embeds, components, flags });
     let message: APIMessage | undefined;
     // Only once AutoMod lets it through does the thread open.
     const post = () => {
@@ -1789,13 +1824,15 @@ export class DiscordMock {
         authorId: user.id,
         content,
         files: input.files?.map((file) => messageFile(file)),
-        embeds: JSON.parse(JSON.stringify(input.embeds ?? [])) as APIEmbed[],
+        embeds,
+        components,
+        flags,
         replyTo: input.replyTo?.id,
         id: started && channel.id,
         pings: pingsOf(this.state, {
           channel,
           authorId: user.id,
-          texts: [content],
+          texts: [content, ...textDisplaysIn(components)],
           repliedTo: input.replyTo?.author,
         }),
       });
@@ -2279,6 +2316,15 @@ export class DiscordMock {
       );
   }
 
+  /** What's pressed on another bot's message goes to that bot, and yours hears nothing. */
+  private requireTheBots(user: APIUser, message: APIMessage) {
+    const { id, username, bot } = message.author;
+    if (bot && id !== this.state.bot.id && this.state.users.has(id))
+      throw new Error(
+        `discordjs-test-kit: ${user.username} can't use ${shown(message)}: it's ${username}'s, so Discord tells ${username} and not your bot`,
+      );
+  }
+
   // A user finds a button by what it shows (its label, or its emoji when it has none) or by where
   // it is. A link button has no custom_id (docs.discord.food/resources/components#button-object):
   // it opens a URL in the client and sends the bot nothing. An overflow menu's item is pressed the same
@@ -2289,6 +2335,7 @@ export class DiscordMock {
     which: string | RegExp | Position,
   ) {
     this.requireVisibleTo(user, message);
+    this.requireTheBots(user, message);
     const button =
       typeof which === "string" || which instanceof RegExp
         ? buttonLabelled(user, message, which)
@@ -2324,6 +2371,7 @@ export class DiscordMock {
     labels: string | RegExp | (string | RegExp)[],
   ) {
     this.requireVisibleTo(user, message);
+    this.requireTheBots(user, message);
     const offered = componentsIn(message)
       .filter((c) => c.type === ComponentType.StringSelect)
       .flatMap((select) =>
@@ -2379,6 +2427,7 @@ export class DiscordMock {
   // (both inferred, not checked: the Discord app's picker isn't documented).
   private userPicksEntities(user: APIUser, message: APIMessage, ids: string[]) {
     this.requireVisibleTo(user, message);
+    this.requireTheBots(user, message);
     const channel = this.state.requireChannel(message.channel_id);
     const guild =
       "guild_id" in channel && channel.guild_id
@@ -4461,6 +4510,64 @@ function parentError(
         "Categories cannot have subcategories",
       )
     : undefined;
+}
+
+/** What a bot can post and a member can't. */
+const BOTS_ONLY = ["embeds", "components"];
+const V2 = MessageFlags.IsComponentsV2;
+
+/** Types stop these. In JavaScript, a field left out in silence would fail the test for another reason. */
+function onlyTakes(
+  user: APIUser,
+  what: string,
+  input: object,
+  takes: string[],
+) {
+  const other = Object.entries(input).find(
+    ([field, value]) => value !== undefined && !takes.includes(field),
+  )?.[0];
+  if (!other) return;
+  throw new Error(
+    `discordjs-test-kit: ${user.username} can't ${what} ${other}: ${!user.bot && BOTS_ONLY.includes(other) ? "only a bot can, such as one made with bot: true" : `${what === "post" ? "a post" : "an edit"} takes ${takes.join(", ")}`}`,
+  );
+}
+
+/** The embeds and components of another bot's message, its builders as the JSON they make. */
+function botParts(user: APIUser, { embeds, components }: BotEdit) {
+  const plain = <T>(value: unknown) =>
+    value === undefined ? undefined : (JSON.parse(JSON.stringify(value)) as T);
+  const parts = {
+    embeds: plain<APIEmbed[]>(embeds),
+    components: plain<APIMessageTopLevelComponent[]>(components),
+  };
+  const refused = formError(
+    messageProblems(parts, isV2(parts.components ?? [])),
+  );
+  if (refused)
+    throw new Error(
+      `discordjs-test-kit: ${user.username} can't post that, Discord refuses it: ${JSON.stringify((refused.body as { errors: unknown }).errors)}`,
+    );
+  return { ...parts, components: componentTexts(parts.components) };
+}
+
+/** Anything but a row of buttons or a menu takes IS_COMPONENTS_V2 (components/reference). */
+const isV2 = (components: APIMessageTopLevelComponent[]) =>
+  components.some(({ type }) => type !== ComponentType.ActionRow);
+
+/** components/reference: with IS_COMPONENTS_V2, `content` and `embeds` "will no longer work". */
+function requireSendable(
+  user: APIUser,
+  message: {
+    content: string;
+    embeds: APIEmbed[];
+    components: APIMessageTopLevelComponent[];
+    flags: number;
+  },
+) {
+  if (message.flags & V2 && (message.content || message.embeds.length))
+    throw new Error(
+      `discordjs-test-kit: ${user.username} can't post content or embeds with containers, sections or text displays: Discord refuses both in one message. Put the text in a text display`,
+    );
 }
 
 /** The permissions a member's post takes for what it carries. */

@@ -43,10 +43,14 @@ discord.textChannel(otherServer, "late", ladderCategory);
 // @ts-expect-error
 alice.post(challengesChannel, { embeds: [{ title: "x" }] });
 const otherBot = discord.member(server, "Carl-bot", { bot: true });
-otherBot.post(challengesChannel, { embeds: [{ title: "x" }] });
+const botPost = otherBot.post(challengesChannel, { embeds: [{ title: "x" }] });
 otherBot.post(challengesChannel, {
   embeds: [new EmbedBuilder().setTitle("x")],
 });
+otherBot.editMessage(botPost, { embeds: [{ title: "y" }] });
+// A member editing in an embed, which takes a bot
+// @ts-expect-error
+alice.editMessage(botPost, { embeds: [{ title: "y" }] });
 // Another bot is still a member
 discord.member(server, "erin", { addedBy: otherBot });
 // Posting in another server's channel

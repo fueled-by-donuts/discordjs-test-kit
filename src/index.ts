@@ -33,6 +33,7 @@ import {
   quote,
   readable,
   shown,
+  type BotEdit,
   type BotMessage,
   type DiscordMock,
   type FileUpload,
@@ -78,6 +79,7 @@ export { respond } from "./internal/rest.js";
 export type { RestResponse } from "./internal/rest.js";
 export { Permission };
 export type {
+  BotEdit,
   BotMessage,
   FileUpload,
   Position,
@@ -695,7 +697,7 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
 /** Another bot in the server, made with `discord.member(…, { bot: true })`. */
 export interface BotMember<G extends string = string> extends Member<G> {
   /**
-   * Posts in `channel` as any member does, or with embeds, which only a bot can send.
+   * Posts in `channel` as any member does, or with embeds and components, which only a bot can send.
    * @example
    * ```ts
    * const statusBot = discord.member(server, "Status", { bot: true });
@@ -703,6 +705,16 @@ export interface BotMember<G extends string = string> extends Member<G> {
    * ```
    */
   post(channel: ChatChannel<G>, message: BotMessage): Message<G>;
+  /**
+   * Edits its own `message`: the text, or its embeds and components. What `edit` leaves out stays.
+   * The bot hears MESSAGE_UPDATE.
+   * @example
+   * ```ts
+   * const alert = statusBot.post(alertsChannel, { embeds: [{ title: "API down" }] });
+   * statusBot.editMessage(alert, { embeds: [{ title: "API back up" }] });
+   * ```
+   */
+  editMessage(message: Message<G>, edit: string | BotEdit): void;
 }
 
 /** How `discord.member` makes someone join. */
@@ -2053,8 +2065,8 @@ class MemberActor {
     return handle(thread.id, name);
   }
 
-  editMessage(message: APIMessage, content: string): void {
-    this.actor().editOwnMessage(message, content);
+  editMessage(message: APIMessage, edit: string | BotEdit): void {
+    this.actor().editOwnMessage(message, edit);
   }
 
   deleteMessage(message: APIMessage): void {
