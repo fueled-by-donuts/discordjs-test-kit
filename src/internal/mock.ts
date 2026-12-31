@@ -2826,6 +2826,14 @@ export class DiscordMock {
       "/oauth2/applications/@me",
       authed(() => respond.json(application())),
     );
+    // Get Application Activity Instance (Discord's resources/application) returns the instance "if
+    // it exists". No test can launch an Activity, so none does, and Discord answers any other id
+    // with a bare 404, code 0 (test guild, 2026-12-30).
+    rest.route(
+      "GET",
+      "/applications/:appId/activity-instances/:instance",
+      authed(() => respond.error(404, 0, "404: Not Found")),
+    );
     // docs.discord.food/resources/application, Modify Current Application: every param is
     // optional and it "Returns the updated application object on success". Only the description, up
     // to 400 characters (test guild, 2026-12-29), and the icon are modelled. The icon becomes the bot's avatar
