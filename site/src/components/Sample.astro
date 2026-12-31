@@ -52,9 +52,10 @@ if (test !== undefined && !oneTest)
 const hidden = oneTest ? file.slice(0, firstTest) : "";
 const code = oneTest ?? (setup ? file.slice(0, firstTest).trimEnd() : file);
 // A recipe's file opens with the bot it tests. Fold that part, so the page shows the test first.
-const bot = !oneTest && code.includes("\n// The bot: ")
-  ? code.slice(0, code.search(/^(async function startBot|it)\(/m))
-  : "";
+const bot =
+  !oneTest && code.includes("\n// The bot: ")
+    ? code.slice(0, code.search(/^(async function startBot|it)\(/m))
+    : "";
 const title = Astro.props.title ?? `${Astro.props.name}.test.ts`;
 const files = `// @filename: src/bot.ts
 export * from "${fixtureBot}";
@@ -62,29 +63,29 @@ export * from "${fixtureBot}";
 `;
 ---
 
-{
-  forText ? (
-    <Code code={code} lang="ts" title={title} />
-  ) : (
-    <>
-      {bot && (
-        <details>
-          <summary>Setup</summary>
-          <p>In your repo, the bot lives in its own module and the test imports it.</p>
-          <Code
-            code={`${files}// ---cut---\n${bot.trimEnd()}`}
-            lang="ts"
-            meta="twoslash"
-            title={title}
-          />
-        </details>
-      )}
-      <Code
-        code={`${files}${hidden}${bot}// ---cut---\n${code.slice(bot.length)}`}
-        lang="ts"
-        meta="twoslash"
-        title={title}
-      />
-    </>
-  )
-}
+{forText ? (
+  <Code code={code} lang="ts" title={title} />
+) : (
+  <>
+    {bot && (
+      <details>
+        <summary>Setup</summary>
+        <p>
+          In your repo, the bot lives in its own module and the test imports it.
+        </p>
+        <Code
+          code={`${files}// ---cut---\n${bot.trimEnd()}`}
+          lang="ts"
+          meta="twoslash"
+          title={title}
+        />
+      </details>
+    )}
+    <Code
+      code={`${files}${hidden}${bot}// ---cut---\n${code.slice(bot.length)}`}
+      lang="ts"
+      meta="twoslash"
+      title={title}
+    />
+  </>
+)}

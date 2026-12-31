@@ -10,7 +10,9 @@ const { siteTitle, siteTitleHref } = Astro.locals.starlightRoute;
 <a href={siteTitleHref} class="site-title sl-flex">
   <img alt="" src={mark.src} width={mark.width} height={mark.height} />
   <Wordmark aria-hidden="true" class="wordmark" />
-  <span class="sr-only" translate="no">{siteTitle}</span>
+  <span class="sr-only" translate="no">
+    {siteTitle}
+  </span>
 </a>
 
 <style>
