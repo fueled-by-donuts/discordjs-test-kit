@@ -131,7 +131,8 @@ async function recorder(join: { selfDeaf?: boolean }) {
     });
     receiver.speaking.once("start", (userId) => {
       const voice = receiver.subscribe(userId, {
-        end: { behavior: EndBehaviorType.AfterSilence, duration: 100 },
+        // Longer than a busy machine pauses, or the recording ends mid-sentence.
+        end: { behavior: EndBehaviorType.AfterSilence, duration: 800 },
       });
       voice.on("data", (packet: Buffer) => heard.push(packet));
       voice.once("end", () => void interaction.followUp(`Heard <@${userId}>`));

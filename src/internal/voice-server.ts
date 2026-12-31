@@ -159,11 +159,16 @@ export class VoiceServer extends EventEmitter<{ sound: [VoiceSession] }> {
     const d = { user_id: userId, ssrc: speaker.ssrc, speaking: 1 };
     session.send?.(VoiceOpcodes.Speaking, d);
     const start = wall.now();
+    let last = start;
     const packets = [...frames, ...Array.from({ length: 5 }, () => SILENCE)];
     for (const [i, frame] of packets.entries()) {
+      // After a stall it catches up, but never all at once: packets that overtake the Speaking message
+      // come from someone the bot doesn't know yet, and it drops them.
+      const next = Math.max(start + (i + 1) * FRAME_MS, last + FRAME_MS / 2);
       await new Promise<void>((resolve) =>
-        wall.setTimeout(resolve, start + (i + 1) * FRAME_MS - wall.now()),
+        wall.setTimeout(resolve, next - wall.now()),
       );
+      last = wall.now();
       // The bot left, or the test ended.
       if (!session.socket || !session.address) return;
       const { host, port } = session.address;
