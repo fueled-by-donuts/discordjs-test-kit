@@ -58,7 +58,7 @@
     "test:contract": "vitest run contract"
   },
   "dependencies": {
-    "discord-api-types": "^0.38.59",
+    "discord-api-types": "^0.38.65",
     "ws": "^8.23.4"
   },
   "devDependencies": {
