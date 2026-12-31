@@ -8,6 +8,7 @@ import {
   type APIUser,
 } from "discord-api-types/v10";
 import { auditChange, inviteFacts, reasonOf, type AuditedBy } from "./audit.js";
+import { registerInviteTargetRoutes, targetsIn } from "./invite-targets.js";
 import { formError, outOfRange } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, featuresOf, Permission } from "./payloads.js";
@@ -68,6 +69,8 @@ export function invitePayload(
     },
     inviter: state.requireUser(invite.inviterId),
     expires_at: expiresAt(invite),
+    // The test guild's invite with a list of users (2026-12-31); discord-api-types has no name for 16.
+    ...(invite.targets ? { flags: 16 } : {}),
     ...(withMetadata
       ? {
           uses: invite.uses,
@@ -188,6 +191,7 @@ export function registerInviteRoutes(
   authed: (handler: RestHandler) => RestHandler,
 ) {
   const { rest, state } = mock;
+  registerInviteTargetRoutes(mock, authed);
   const bot = state.bot.id;
   const invitesIn = (key: "guildId" | "channelId", id: string) =>
     [...state.invites.values()].filter((invite) => invite[key] === id);
@@ -249,22 +253,27 @@ export function registerInviteRoutes(
         ...outOfRange(["max_uses"], body.max_uses, 0, 100),
       ]);
       if (outside) return outside;
+      const { refused, userIds } = targetsIn(req);
+      if (refused) return refused;
       const opts = {
         max_age: (body.max_age as number | undefined) ?? 86400,
         max_uses: (body.max_uses as number | undefined) ?? 0,
         temporary: (body.temporary as boolean | undefined) ?? false,
       };
-      const similar = body.unique
-        ? undefined
-        : invitesIn("channelId", channel.id).findLast(
-            (i) =>
-              i.inviterId === bot &&
-              i.max_age === opts.max_age &&
-              i.max_uses === opts.max_uses &&
-              i.temporary === opts.temporary,
-          );
+      const similar =
+        body.unique || userIds
+          ? undefined
+          : invitesIn("channelId", channel.id).findLast(
+              (i) =>
+                i.inviterId === bot &&
+                !i.targets &&
+                i.max_age === opts.max_age &&
+                i.max_uses === opts.max_uses &&
+                i.temporary === opts.temporary,
+            );
       const invite =
         similar ?? createInvite(mock, channel, state.bot, opts, reasonOf(req));
+      if (userIds) invite.targets = { userIds, at: Date.now() };
       return respond.json(invitePayload(state, invite, true));
     }),
   );

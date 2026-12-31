@@ -125,6 +125,8 @@ export interface InviteRecord {
   max_age: number;
   temporary: boolean;
   created_at: string;
+  /** Who alone can use it, when it was given a list. */
+  targets?: { userIds: string[]; at: number } | undefined;
 }
 
 /** A channel webhook (resources/webhook, type 1 Incoming). */

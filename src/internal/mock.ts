@@ -835,6 +835,10 @@ export class DiscordMock {
       throw new Error(
         `discordjs-test-kit: ${user.username} can't join ${guild.name}: its invites are paused until ${paused}`,
       );
+    if (invite.targets && !invite.targets.userIds.includes(user.id))
+      throw new Error(
+        `discordjs-test-kit: ${user.username} can't join ${guild.name} with invite ${code}: it's for the users the bot listed only`,
+      );
     invite.uses += 1;
     const member = this.addMember(guild, user, opts);
     if (invite.max_uses !== 0 && invite.uses >= invite.max_uses)
