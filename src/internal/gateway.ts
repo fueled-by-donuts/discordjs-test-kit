@@ -79,6 +79,8 @@ export interface GatewayOptions {
   privilegedIntents: number;
   /** Records something the bot asked for that the Mock doesn't model, so the test fails on it. */
   recordGap: (what: string) => void;
+  /** Records something the bot got wrong that Discord doesn't answer. */
+  recordMistake: (what: string) => void;
   /** Called on every Dispatch, for the Journal and to tell when the bot has something to react to. */
   onDispatch?: (t: string, d: unknown) => void;
   /** Op 4 from the bot; `reply` dispatches to the session that sent it alone. */
@@ -305,7 +307,10 @@ export class Gateway {
    * (events/gateway-events#request-guild-members): one guild_id per request; the whole list
    * (query "") needs GUILD_MEMBERS; a `query` is a username prefix capped at 100 members;
    * `user_ids` is capped at 100 and unknown ids come back in `not_found`; presences need
-   * GUILD_PRESENCES, else they're off, and hold the online members' (inferred). What Discord does when a rule is broken is unchecked: a Gap.
+   * GUILD_PRESENCES, else they're off, and hold the online members' (inferred). A query "" without
+   * GUILD_MEMBERS gets no answer, whatever its `limit`, and the connection stays open; the other two
+   * need no intent (test guild, 2026-12-31). What Discord does when another rule is broken is
+   * unchecked: a Gap.
    */
   private requestGuildMembers(
     session: Session,
@@ -335,8 +340,9 @@ export class Gateway {
       notFound = ids.filter((id) => !guild.members.has(id));
     } else if (d.query === "") {
       if (!(session.intents & GatewayIntentBits.GuildMembers))
-        return this.options.recordGap(
-          "gateway op 8 for every member without GUILD_MEMBERS",
+        // 2 minutes: the `time` of GuildMemberManager.fetch.
+        return this.options.recordMistake(
+          `the bot asked for every member of "${guild.name}" without the GuildMembers intent. Discord doesn't answer that, so guild.members.fetch() fails with GuildMembersTimeout after 2 minutes`,
         );
       if (!d.limit && this.refusesMembers(session, guildId, d.nonce)) return;
       members = d.limit ? all.slice(0, d.limit) : all;

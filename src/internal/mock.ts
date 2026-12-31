@@ -533,6 +533,8 @@ export class DiscordMock {
   private readonly releaseClock = runnable.hold();
 
   private readonly withheld: Withheld | undefined;
+  /** Hears what the bot got wrong without Discord answering, so without an error. */
+  onMistake: ((what: string) => void) | undefined;
 
   constructor(options: DiscordMockOptions = {}) {
     if (options.withheld !== undefined)
@@ -551,6 +553,7 @@ export class DiscordMock {
       token: this.token,
       privilegedIntents: this.privilegedIntents,
       recordGap: (what) => void this.rest.gap(what),
+      recordMistake: (what) => this.onMistake?.(what),
       onDispatch: (t, d) => {
         this.journal.dispatch(t, d);
         this.activity.emit("change");

@@ -34,6 +34,14 @@ it("logs the stack as text", async () => {
   await discord.waitForIdle();
 });
 
+it("asks for every member without the intent", async () => {
+  const { alice, general, discord } = await boot((message) =>
+    message.guild.members.fetch({ time: 200 }).catch(() => {}),
+  );
+  alice.post(general, { content: "hello" });
+  await discord.waitForIdle();
+});
+
 it("wraps the bug in an error of its own", async () => {
   const { alice, general, discord } = await boot(() => {
     const cause = new ReferenceError("db is not defined");

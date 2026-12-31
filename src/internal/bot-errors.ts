@@ -10,8 +10,8 @@ import { stripVTControlCharacters } from "node:util";
 /** An error the bot didn't handle, or logged although only a bug raises it. */
 export interface BotError {
   error: Error;
-  /** How it surfaced, for a message: "logged with console.error". */
-  how: string;
+  /** How it surfaced, for a message: "logged with console.error". Undefined when nothing was thrown. */
+  how: string | undefined;
 }
 
 /**
@@ -194,7 +194,15 @@ export class BotErrors {
     return running.run(this.listener, login);
   }
 
-  private add(thrown: unknown, how: string) {
+  /** The bot asked for something Discord ignores without a word, so there's no error to notice. */
+  mistake(what: string) {
+    const error = new Error(what);
+    // Its frames would be the kit's.
+    error.stack = errorText(error);
+    this.add(error);
+  }
+
+  private add(thrown: unknown, how?: string) {
     if (!listeners.has(this.listener)) return;
     const error = isError(thrown) ? thrown : new Error(String(thrown));
     // The kit's own errors, and the test's, fail the test by themselves.
@@ -269,7 +277,9 @@ export function crashLine({ error }: BotError) {
 /** What fails the test for `found`: its frames are the bot's, so vitest shows the line that threw. */
 export function crashed({ error, how }: BotError): Error {
   const failure = new Error(
-    `discordjs-test-kit: the bot crashed (${how}): ${errorText(error)}`,
+    how
+      ? `discordjs-test-kit: the bot crashed (${how}): ${errorText(error)}`
+      : `discordjs-test-kit: ${error.message}`,
   );
   const frames = error.stack?.match(/^\s+at .*$/gm) ?? [];
   failure.stack = [`${failure.name}: ${failure.message}`, ...frames].join("\n");

@@ -659,7 +659,7 @@ The app Discord's answers were checked on sells nothing, so these come from Disc
 - `client.login()` resolves before `clientReady`, as on Discord.
 - A bad token on identify or resume: 4004.
 - A payload that can't be read: 4002.
-- Opcode 8 (`members.fetch()`) answers with `GUILD_MEMBERS_CHUNK`. The full member list needs `GUILD_MEMBERS`.
+- Opcode 8 (`members.fetch()`) answers with `GUILD_MEMBERS_CHUNK`. The full member list needs `GUILD_MEMBERS`: without it Discord doesn't answer, and the test fails saying so.
 - Asking for a server's full member list twice within 30 seconds: `members.fetch()` rejects with a `GatewayRateLimitError`, as on Discord.
 - Opcode 3 (the bot's own `setPresence`) is accepted and dropped (inferred).
 - For opcode 31, see [Soundboard](#soundboard). Any other opcode the kit doesn't answer is not supported.

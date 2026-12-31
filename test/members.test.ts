@@ -3,6 +3,7 @@ import { Client, Events, GatewayIntentBits, Routes } from "discord.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createDiscordMock, type DiscordMock } from "../src/internal/mock.js";
 import { Permission } from "../src/internal/payloads.js";
+import { boot } from "./fixtures/crashing-bot.js";
 
 let mock: DiscordMock;
 let client: Client;
@@ -57,16 +58,16 @@ it("fetches members by username prefix", async () => {
   mock.assertNoUnhandledRequests();
 });
 
-it("records a Gap when the whole list is asked for without GUILD_MEMBERS", async () => {
-  const guild = await start([GatewayIntentBits.Guilds]);
+it("says a bot asked for the whole list without GUILD_MEMBERS, and answers nothing", async () => {
+  const { discord, general, alice } = await boot((message) =>
+    message.guild.members.fetch({ time: 200 }).catch(() => {}),
+  );
 
-  await expect(guild.members.fetch({ time: 200 })).rejects.toThrow();
+  alice.post(general, { content: "!members" });
+  const mistake = await discord.waitForBotError(/GuildMembers intent/);
 
-  // On a busy machine the fetch can give up before its request reaches the mock.
-  await vi.waitFor(() =>
-    expect(() => mock.assertNoUnhandledRequests()).toThrow(
-      /without GUILD_MEMBERS/,
-    ),
+  expect(mistake.message).toBe(
+    'the bot asked for every member of "My Server" without the GuildMembers intent. Discord doesn\'t answer that, so guild.members.fetch() fails with GuildMembersTimeout after 2 minutes',
   );
 });
 

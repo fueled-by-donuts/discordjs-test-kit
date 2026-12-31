@@ -14,6 +14,8 @@ If your bot crashes, the test fails, even when every assertion passed. You see t
 - **An error nobody caught.** This includes errors in your event listeners, whether or not the bot has an `error` listener.
 - **A bug your bot caught and logged with `console`.** That means a `TypeError`, a `ReferenceError`, a `RangeError`, or discord.js saying it was used wrong, such as "The reply to this interaction has already been sent or deferred".
 
+One mistake raises no error at all, so the kit reports it for you: asking for every member with `guild.members.fetch()` when your client doesn't have the `GuildMembers` intent. Discord never answers, and the call fails two minutes later.
+
 Your bot can log any other error, because those happen to a working bot too: Discord refused a request (`DiscordAPIError`), a service is down (`fetch failed`), a member didn't answer in time, or a plain `Error`.
 
 ### Expecting one

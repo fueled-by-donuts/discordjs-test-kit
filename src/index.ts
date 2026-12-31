@@ -794,15 +794,17 @@ class Discord {
   ) {
     startClock();
     this.botErrors = new BotErrors((found) => {
-      const crash = crashLine(found);
+      const { how, error } = found;
+      const what = how ? crashLine(found) : error.message;
       this.crashes.push({
-        what: `the bot crashed: ${crash}`,
+        what: how ? `the bot crashed: ${what}` : what,
         refused: this.mock.journal.lastRefusal(),
       });
-      this.mock.journal.crash(crash);
+      this.mock.journal.crash(what);
       // A crash counts as activity, so `waitForBotError` looks again.
       this.mock.activity.emit("change");
     });
+    mock.onMistake = (what) => this.botErrors.mistake(what);
     // A member's webhook never posts here, so what one posts under its own name is the bot's doing.
     const record = (message: APIMessage) => {
       if (message.author.id === mock.state.bot.id || message.webhook_id)

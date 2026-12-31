@@ -35,6 +35,11 @@ it("fails a test whose bot crashed, naming the error and its line", async () => 
   expect(first("logs the stack as text")).toEqual([
     crash("logged with console.log", "RangeError: Invalid array length"),
   ]);
+  expect(first("asks for every member without the intent")).toEqual([
+    expect.stringMatching(
+      /^Error: discordjs-test-kit: the bot asked for every member of "My Server" without the GuildMembers intent/,
+    ),
+  ]);
   expect(first("wraps the bug in an error of its own")).toEqual([
     crash("logged with console.error", "ReferenceError: db is not defined"),
   ]);
