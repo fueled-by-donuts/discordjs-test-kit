@@ -3,6 +3,8 @@
 Add new lessons at the top, one bullet each: the rule, then the incident in a
 few words.
 
+- **Before using a new discord.js method in a test, check that 14.26.4 has it; otherwise call the
+  route.** f84a103 failed CI's lowest-version run on `invite.fetchTargetUsers` (2026-12-30).
 - **Chain `coverage:api` into the push with `&&` too.** b81b67e was pushed while it exited 1,
   checked only afterwards; the cause was the known `skip-time.test.ts` flake, failing on the
   parent commit as well (2026-12-17).
