@@ -7,6 +7,7 @@ import { isUnicodeEmoji } from "./emojis.js";
 import {
   badLength,
   booleanProblems,
+  idProblems,
   isObject,
   listOf,
   NOT_A_MODEL,
@@ -282,15 +283,18 @@ const isBlank = (text: unknown) => !String(text ?? "").trim();
  * the World can't tell that from an emoji the test left out.
  */
 const emojiProblems = (path: Path, emoji: unknown): Problem[] =>
-  isObject(emoji) && !emoji.id && !isUnicodeEmoji(String(emoji.name ?? ""))
-    ? [
-        {
-          path: [...path, "emoji", "name"],
-          code: "COMPONENT_INVALID_EMOJI",
-          message: "Invalid emoji",
-        },
-      ]
-    : [];
+  // An empty id is a bad id, not no id (test guild, 2026-12-31).
+  isObject(emoji) && emoji.id != null
+    ? idProblems([...path, "emoji", "id"], emoji.id)
+    : isObject(emoji) && !isUnicodeEmoji(String(emoji.name ?? ""))
+      ? [
+          {
+            path: [...path, "emoji", "name"],
+            code: "COMPONENT_INVALID_EMOJI",
+            message: "Invalid emoji",
+          },
+        ]
+      : [];
 
 function buttonMeaning(path: Path, button: Fields): Problem[] {
   const { label, emoji, url, custom_id: id } = button;

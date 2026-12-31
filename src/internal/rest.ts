@@ -180,7 +180,7 @@ export class RestRouter {
     this.sleepingUntil = Math.max(until, this.sleepingUntil);
   }
 
-  /** Record a Gap and answer 404 with code 0, which no real Discord error uses. */
+  /** Record a Gap and answer 404 with code 0. */
   gap(what: string): RestResponse {
     this.unhandled.push(what);
     return respond.error(404, 0, `discordjs-test-kit: no handler for ${what}`);
@@ -226,7 +226,10 @@ export class RestRouter {
 
   async handle(req: IncomingMessage, res: ServerResponse, prefix: RegExp) {
     const url = new URL(req.url!, "http://localhost");
-    const path = decodeURIComponent(url.pathname.replace(prefix, ""));
+    // Discord reads "//", which an empty id leaves, as "/" (test guild, 2026-12-31).
+    const path = decodeURIComponent(
+      url.pathname.replace(prefix, "").replace(/\/{2,}/g, "/"),
+    );
     const method = req.method!;
     // Not Array.fromAsync: consumers typecheck this source with their own `lib`, often < ES2024.
     const chunks: Buffer[] = [];
@@ -262,7 +265,11 @@ export class RestRouter {
       if (result) break;
     }
 
-    result ??= this.gap(`${method} ${path}`);
+    // An empty id at the end, such as `fetchWebhook("")`: no path of Discord's ends with "/" (test guild,
+    // 2026-12-31). Bots catch it like an id that doesn't exist.
+    result ??= path.endsWith("/")
+      ? respond.error(404, 0, "404: Not Found")
+      : this.gap(`${method} ${path}`);
     entry.status = result.status;
     if (result.status >= 400 || result.dropConnection) entry.answer = result;
 
