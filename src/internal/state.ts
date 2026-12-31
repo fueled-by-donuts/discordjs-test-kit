@@ -44,6 +44,7 @@ import {
   type MessageFile,
   type MessageParts,
 } from "./attachments.js";
+import { channelName } from "./channel-names.js";
 import { emojiKey } from "./emojis.js";
 import type {
   EntitlementRecord,
@@ -531,13 +532,14 @@ export class DiscordState extends EventEmitter<{
     input: { name: string; parentId?: string; announcement?: boolean },
   ): APIChannel {
     const guild = this.requireGuild(guildId);
+    const type = input.announcement
+      ? ChannelType.GuildAnnouncement
+      : ChannelType.GuildText;
     const channel = {
       id: snowflake(),
-      type: input.announcement
-        ? ChannelType.GuildAnnouncement
-        : ChannelType.GuildText,
+      type,
       guild_id: guild.id,
-      name: input.name,
+      name: channelName(input.name, type),
       position: guild.channelIds.length,
       permission_overwrites: this.overwritesFrom(input.parentId),
       parent_id: input.parentId ?? null,
@@ -595,7 +597,7 @@ export class DiscordState extends EventEmitter<{
       id: snowflake(),
       type: ChannelType.GuildForum,
       guild_id: guild.id,
-      name: input.name,
+      name: channelName(input.name, ChannelType.GuildForum),
       position: guild.channelIds.length,
       permission_overwrites: [],
       parent_id: null,

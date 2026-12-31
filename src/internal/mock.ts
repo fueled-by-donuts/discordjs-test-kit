@@ -62,6 +62,7 @@ import {
 } from "./audit.js";
 import { moderateMessage, registerAutoModRoutes } from "./automod.js";
 import { canTrustCertificates } from "./certificate.js";
+import { channelName } from "./channel-names.js";
 import { now as botNow, skip } from "./clock.js";
 import {
   overridesFor,
@@ -3175,8 +3176,7 @@ export class DiscordMock {
         }
         if (body.name == null)
           return formError([{ path: ["name"], ...REQUIRED }]);
-        // Discord trims the name: the contract run's "  contract-spaced  " came back without spaces.
-        body.name = String(body.name).trim();
+        body.name = channelName(body.name, type);
         // A bad field is refused before a missing permission (test guild, 2026-12-29).
         const invalid = channelEditError({ ...body, type }, { created: true });
         if (invalid) return invalid;
@@ -3338,6 +3338,7 @@ export class DiscordMock {
         if (hidden) return hidden;
         // A bad field is refused before a missing permission (test guild, 2026-12-29).
         const invalid =
+        if (body.name != null) body.name = channelName(body.name, channel.type);
           body.name === null
             ? formError([{ path: ["name"], ...REQUIRED }])
             : (channelEditError({ ...body, type: channel.type }) ??

@@ -890,9 +890,8 @@ class Discord {
     const parent = category
       ? this.mock.state.requireChannel(category.id)
       : undefined;
-    return handle(
-      this.mock.createTextChannel(this.g(guild), name, { parent }).id,
-      name,
+    return channelHandle(
+      this.mock.createTextChannel(this.g(guild), name, { parent }),
     );
   }
 
@@ -904,9 +903,8 @@ class Discord {
     guild: Guild<G>,
     name: string,
   ): TextChannel<G> {
-    return handle(
-      this.mock.createAnnouncementChannel(this.g(guild), name).id,
-      name,
+    return channelHandle(
+      this.mock.createAnnouncementChannel(this.g(guild), name),
     );
   }
 
@@ -951,7 +949,7 @@ class Discord {
     name: string,
     tags: string[] = [],
   ): Forum<G> {
-    return handle(this.mock.createForum(this.g(guild), name, tags).id, name);
+    return channelHandle(this.mock.createForum(this.g(guild), name, tags));
   }
 
   /**
@@ -2218,13 +2216,14 @@ class MemberActor {
 
   createChannel(name: string, category?: Category): TextChannel {
     this.markAction();
-    const { id } = this.mock.userCreatesChannel(
-      this.user(),
-      this.guild(),
-      name,
-      category && this.mock.state.requireChannel(category.id),
+    return channelHandle(
+      this.mock.userCreatesChannel(
+        this.user(),
+        this.guild(),
+        name,
+        category && this.mock.state.requireChannel(category.id),
+      ),
     );
-    return handle(id, name);
   }
 
   deleteChannel(
@@ -2517,6 +2516,15 @@ function purchase(
 function handle<T>(id: string, name: string): T {
   return { id, name } as T;
 }
+
+/** By the name Discord gave it: "My Room" is "my-room" as a text channel. */
+const channelHandle = <T>({
+  id,
+  name,
+}: {
+  id: string;
+  name?: string | null;
+}): T => handle(id, name ?? "");
 
 /** Settings for `createDiscord`. */
 export interface DiscordOptions {
