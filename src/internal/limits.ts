@@ -155,7 +155,11 @@ export function outOfRange(
   type = "int",
 ): Problem[] {
   if (value == null) return [];
-  const n = typeof value === "string" && !value.trim() ? NaN : Number(value);
+  // "0xff" and "5.0" aren't numbers to Discord (test guild, 2026-12-31).
+  const n =
+    typeof value === "string" && !/^\s*-?\d+\s*$/.test(value)
+      ? NaN
+      : Number(value);
   if (!Number.isInteger(n))
     return [
       {

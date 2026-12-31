@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### May fail tests that passed
+
+- A text channel, an announcement channel and a forum get the name Discord gives them: `"Alice's Room!"` becomes `alices-room`. A bot that later looks for the channel by the name it asked for never finds it on Discord, and now doesn't in a test either.
+- An embed whose color is `"#ff0000"` or `"0xff"` is refused, as on Discord. `EmbedBuilder` turns `"#ff0000"` into a number; a plain object doesn't.
+- A command with a `channel_types` Discord doesn't have, or a single one outside a list, is refused.
+- Message flags that aren't a number are refused.
+
+### Fixed
+
+- A number or a boolean the bot sends as text, such as a slowmode of `"5"` from `process.env`, a button's `disabled: "false"` or a command's `required: "true"`, is read as Discord reads it.
+- The bot can set how long a text channel's new threads stay open, and their slowmode.
+- When the bot defers and goes quiet, the message says it may be waiting on a timer or another service.
+
 ## 0.13.0
 
 The audit log has what an anti-raid bot listens for: channels, roles, webhooks, invites, threads, pins and overwrites. A test can play the raider, or a customer who buys, cancels and gets a refund. 36 more open-source bots were run on the kit, and most of what they turned up was checked against a real Discord server.

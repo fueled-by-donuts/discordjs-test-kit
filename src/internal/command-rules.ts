@@ -25,6 +25,8 @@ type Path = Problem["path"];
 
 // interactions/application-commands#application-command-object-application-command-naming.
 const NAME = /^[-_'\p{L}\p{N}\p{sc=Deva}\p{sc=Thai}]+$/u;
+/** resources/channel#channel-object-channel-types. */
+const CHANNEL_TYPES = new Set([0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16]);
 const OPTION_TYPES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 export const isNesting = (type: unknown) =>
   type === ApplicationCommandOptionType.Subcommand ||
@@ -116,6 +118,23 @@ function choiceShape(path: Path, choice: Fields, type: unknown): Problem[] {
   ];
 }
 
+/** A channel option's `channel_types` (test guild, 2026-12-31). */
+function channelTypes(path: Path, value: unknown): Problem[] {
+  const at = [...path, "channel_types"];
+  if (value == null) return [];
+  if (typeof value === "number" || typeof value === "boolean")
+    return [
+      {
+        path: at,
+        code: "SET_TYPE_CONVERT",
+        message: "Only iterables may be used in a SetType",
+      },
+    ];
+  return (Array.isArray(value) ? value : []).flatMap((type, i) =>
+    CHANNEL_TYPES.has(Number(type)) ? [] : [notInEnum([...at, i], type)],
+  );
+}
+
 function optionsShape(path: Path, value: unknown, types: number[]): Problem[] {
   const problems: Problem[] = [];
   const at = [...path, "options"];
@@ -162,6 +181,8 @@ function optionsShape(path: Path, value: unknown, types: number[]): Problem[] {
         problems.push(...choiceShape([...here, "choices", j], choice, type)),
       );
     }
+    if (type === ApplicationCommandOptionType.Channel)
+      problems.push(...channelTypes(here, option.channel_types));
     if (type === ApplicationCommandOptionType.String)
       problems.push(
         ...outOfRange([...here, "min_length"], option.min_length, 0, 6000),

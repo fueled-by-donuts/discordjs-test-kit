@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { wall } from "./runnable-clock.js";
+import { asDiscordReads } from "./sent-as-text.js";
 
 export interface RestRequest {
   method: string;
@@ -241,6 +242,7 @@ export class RestRouter {
     this.log.push(entry);
     this.onRequest?.(entry);
     let result: RestResponse | undefined;
+    const read = asDiscordReads(body, path);
     for (const list of [this.overrides, this.builtins]) {
       for (const route of [...list]) {
         if (route.method !== method) continue;
@@ -255,7 +257,7 @@ export class RestRouter {
           params,
           query: url.searchParams,
           headers: req.headers,
-          body,
+          body: list === this.builtins ? read : body,
           files,
         });
         if (result === undefined) continue;

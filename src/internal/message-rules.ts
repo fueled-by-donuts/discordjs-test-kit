@@ -17,6 +17,7 @@ import { urlProblem, WEB } from "./urls.js";
 // test guild on 2026-12-29. Its components are in component-rules.ts.
 
 interface MessageBody {
+  flags?: unknown;
   content?: string | null;
   embeds?: Embed[] | null;
   components?: unknown;
@@ -269,6 +270,8 @@ export function messageProblems(body: MessageBody, v2: boolean): Problem[] {
       : embeds.flatMap((embed, i) => embedProblems(embed, ["embeds", i]))),
     ...(body.poll ? pollProblems(body.poll) : []),
     ...componentShape(body.components, v2),
+    // Which flags a bot can set is checked elsewhere: here, only that it's a number.
+    ...outOfRange(["flags"], body.flags, -Infinity, Infinity, "long"),
   );
   if (problems.length) return problems;
   problems.push(...componentMeaning(body.components, v2));

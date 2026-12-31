@@ -3190,6 +3190,7 @@ export class DiscordMock {
           "position",
           "parent_id",
           "permission_overwrites",
+          ...THREAD_DEFAULTS,
           ...(type === ChannelType.GuildForum ? FORUM_FIELDS : []),
         ];
         const other = Object.keys(body).find(
@@ -3329,6 +3330,7 @@ export class DiscordMock {
           "parent_id",
           "permission_overwrites",
           "lock_permissions",
+          ...THREAD_DEFAULTS,
           ...(channel.type === ChannelType.GuildForum ? FORUM_FIELDS : []),
         ];
         // A channel's own type changes nothing. Outside a Community server a text channel takes no other.
@@ -3336,9 +3338,9 @@ export class DiscordMock {
         if (body.type === channel.type) known.push("type");
         const hidden = this.checkBotPerms(channel, 0n);
         if (hidden) return hidden;
+        if (body.name != null) body.name = channelName(body.name, channel.type);
         // A bad field is refused before a missing permission (test guild, 2026-12-29).
         const invalid =
-        if (body.name != null) body.name = channelName(body.name, channel.type);
           body.name === null
             ? formError([{ path: ["name"], ...REQUIRED }])
             : (channelEditError({ ...body, type: channel.type }) ??
@@ -4440,6 +4442,16 @@ const VOICE_FIELDS = [
 ];
 
 /**
+ * What new threads start with, on a text or an announcement channel; a forum's are in `forumFields`.
+ * resources/channel#channel-object: only the Discord app reads `default_auto_archive_duration`, "not
+ * the API". That other types take these and leave them out is inferred, not checked.
+ */
+const THREAD_DEFAULTS = [
+  "default_auto_archive_duration",
+  "default_thread_rate_limit_per_user",
+];
+
+/**
  * The fields a channel of `type` takes from `body`. The test guild took a voice field on a text channel,
  * and a slowmode and `nsfw` on a category, and left them out (2026-12-29).
  */
@@ -4458,7 +4470,11 @@ const channelFields = (body: Record<string, unknown>, type: ChannelType) => {
       ? []
       : ["topic", "nsfw", "rate_limit_per_user"]),
     ...(isVoice({ type }) ? VOICE_FIELDS : []),
+    ...(type === ChannelType.GuildText || type === ChannelType.GuildAnnouncement
+      ? THREAD_DEFAULTS
+      : []),
   ]);
+  if (picked.topic != null) picked.topic = String(picked.topic);
   for (const [field, value] of Object.entries(defaults))
     if (field in picked) picked[field] ??= value;
   if (picked.position === null) delete picked.position;
