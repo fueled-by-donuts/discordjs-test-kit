@@ -369,6 +369,7 @@ The bot searches a server's messages (`GET /guilds/:id/messages/search`). What a
 
 - The bot renames itself (2 to 32 characters) and sets or clears its avatar, with `USER_UPDATE`.
 - The bot edits its app's description and icon. The icon becomes its avatar too.
+- The bot edits its app's tags (up to 5, of 20 characters) and how the app is added to a server: scopes and permissions, or a link, not both. Others are 50035.
 - A broken picture sent as the icon is 50035. Sent as the avatar, it clears the avatar (checked nightly).
 - Other account and app fields are not supported.
 
@@ -451,7 +452,8 @@ These were measured on a real server.
 - An empty name keeps the one the event has.
 - An event moves between a voice channel and a place. Deleting its channel deletes it, without an event for the bot.
 - The bot sets, replaces and removes an event's cover (`image`), a picture as a data URI. Anything else leaves the event without a cover.
-- Starting a stage's event (`ACTIVE`) and recurrence are not supported.
+- The bot makes an event repeat (`recurrence_rule`) with the rules Discord takes: each day, some sets of days, a day each week or every other week, the nth weekday of the month, or a date each year. Others are 50035. A repeating event that ends is `SCHEDULED` again, for its next date.
+- Starting a stage's event (`ACTIVE`) and changing a single date of a repeating event are not supported.
 
 ## Emojis
 

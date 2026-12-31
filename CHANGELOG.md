@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### New
+
+- The bot can schedule an event that repeats (`recurrenceRule`). When it ends, it's scheduled again for its next date, as on Discord, so a bot that waits for `Completed` never sees it.
+- The bot can let a member past the verification level (`member.setFlags(GuildMemberFlags.BypassesVerification)`), set its own banner, and edit its app's tags and install settings.
+
 ### May fail tests that passed
 
 - A text channel, an announcement channel and a forum get the name Discord gives them: `"Alice's Room!"` becomes `alices-room`. A bot that later looks for the channel by the name it asked for never finds it on Discord, and now doesn't in a test either.
@@ -15,6 +20,7 @@
 - `deferReply({ withResponse: true })` gives the bot the "thinking…" message, as Discord does. A bot that read `response.resource.message` after deferring, to measure its ping for one, crashed or stayed silent in a test and works on Discord.
 - A number or a boolean the bot sends as text, such as a slowmode of `"5"` from `process.env`, a button's `disabled: "false"` or a command's `required: "true"`, is read as Discord reads it.
 - The bot can set how long a text channel's new threads stay open, and their slowmode.
+- A test that clicks on the bot's own discord.js `Message` is told to use `discord.waitForMessage`; it said the message was deleted.
 - When the bot defers and goes quiet, the message says it may be waiting on a timer or another service.
 - The kit needs `ws` 8.23.4 or later, which fixes security holes that let a peer crash or stall the server.
 - Tested with discord.js 14.29.
