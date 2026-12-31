@@ -32,6 +32,7 @@ import {
   type APIGuildMember,
   type APIMessage,
   type APIMessageTopLevelComponent,
+  type APIStickerItem,
   type APIMessageComponent,
   type APIModalInteractionResponseCallbackData,
   type APIOverwrite,
@@ -151,6 +152,7 @@ import { registerSearchRoute } from "./search.js";
 import { snowflake, snowflakeOnShard } from "./snowflake.js";
 import { registerSoundboardRoutes } from "./soundboard.js";
 import { endStage, registerStageRoutes, startStage } from "./stages.js";
+import { standardStickerItem } from "./standard-stickers.js";
 import {
   DiscordState,
   EVERYONE_PERMISSIONS,
@@ -208,10 +210,12 @@ export function permissionNames(bits: bigint) {
   return names.length ? names.join(", ") : String(bits);
 }
 
-/** What a member posts: text, files, and the message it replies to. */
+/** What a member posts: text, files, stickers, and the message it replies to. */
 export interface UserMessage {
   content?: string | undefined;
   files?: FileUpload[] | undefined;
+  /** Up to 3 of the server's own, from `member.addSticker`, or of Discord's, by id. */
+  stickers?: readonly { readonly id: string }[] | undefined;
   replyTo?: APIMessage | undefined;
 }
 
@@ -1806,6 +1810,7 @@ export class DiscordMock {
     onlyTakes(user, "post", input, [
       "content",
       "files",
+      "stickers",
       "replyTo",
       ...(user.bot ? BOTS_ONLY : []),
     ]);
@@ -1813,6 +1818,7 @@ export class DiscordMock {
     const { embeds = [], components = [] } = botParts(user, input);
     const flags = isV2(components) ? V2 : 0;
     requireSendable(user, { content, embeds, components, flags });
+    const stickers = this.stickersPosted(user, channel, input.stickers ?? []);
     let message: APIMessage | undefined;
     // Only once AutoMod lets it through does the thread open.
     const post = () => {
@@ -1827,6 +1833,7 @@ export class DiscordMock {
         embeds,
         components,
         flags,
+        stickers,
         replyTo: input.replyTo?.id,
         id: started && channel.id,
         pings: pingsOf(this.state, {
@@ -1856,6 +1863,36 @@ export class DiscordMock {
         `discordjs-test-kit: AutoMod blocked ${user.username}'s message${verdict.blocked ? `: "${verdict.blocked}"` : ""}`,
       );
     return message!;
+  }
+
+  /**
+   * The stickers a member's message carries, as the bot reads them. "Up to 3" is Discord's docs'
+   * (resources/message#create-message). Another server's takes Nitro, which no member here has.
+   */
+  private stickersPosted(
+    user: APIUser,
+    channel: APIChannel,
+    stickers: readonly { id: string }[],
+  ): APIStickerItem[] {
+    const guild =
+      "guild_id" in channel && channel.guild_id
+        ? this.state.requireGuild(channel.guild_id)
+        : undefined;
+    if (stickers.length > 3)
+      throw new Error(
+        `discordjs-test-kit: ${user.username} can't post ${stickers.length} stickers: a message has up to 3`,
+      );
+    return stickers.map((sticker) => {
+      const own = guild?.stickers.get(sticker.id);
+      const item = own
+        ? { id: own.id, name: own.name, format_type: own.format_type }
+        : standardStickerItem(sticker.id);
+      if (!item)
+        throw new Error(
+          `discordjs-test-kit: ${user.username} can't post the sticker ${JSON.stringify(sticker)}: ${guild ? `${guild.name} has no such sticker. Pass what addSticker returned` : "a DM takes only Discord's own"}`,
+        );
+      return item;
+    });
   }
 
   /** The emoji a member reacts with: `👍`, `:name:` as they type it, or `<:name:id>`. */

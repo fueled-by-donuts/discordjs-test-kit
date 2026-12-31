@@ -683,7 +683,10 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
    * @example const pog = mod.addEmoji("pog"); // a bot that logs emoji changes should post
    */
   addEmoji(name: string): Emoji<G>;
-  /** Uploads a sticker named `name` (2-30 characters), like `addEmoji`; the bot hears `stickerCreate`. */
+  /**
+   * Uploads a sticker named `name` (2-30 characters), like `addEmoji`; the bot hears `stickerCreate`.
+   * @example alice.post(general, { stickers: [mod.addSticker("wave")] });
+   */
   addSticker(name: string): Sticker<G>;
   /**
    * Renames an emoji or sticker; the bot hears `emojiUpdate` or `stickerUpdate`. Someone else's needs

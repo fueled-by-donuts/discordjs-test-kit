@@ -105,7 +105,7 @@ it("refuses what a member can't post, by name", async () => {
     "Alice can't post embeds: only a bot can, such as one made with bot: true",
   );
   expect(poll).toThrow(
-    "Carl-bot can't post poll: a post takes content, files, replyTo, embeds, components",
+    "Carl-bot can't post poll: a post takes content, files, stickers, replyTo, embeds, components",
   );
   expect(discord.messages(general)).toEqual([]);
 });
@@ -462,4 +462,29 @@ it("lets another bot post containers and buttons, and edit them in place", async
       ],
     }),
   ).toThrow("COMPONENT_CUSTOM_ID_DUPLICATED");
+});
+
+it("lets a member post the server's stickers and Discord's own", async () => {
+  // Arrange
+  const discord = await createDiscord();
+  const server = discord.guild("SIN");
+  const general = discord.textChannel(server, "general");
+  const alice = discord.member(server, "Alice");
+  const { client } = createBot(discord.clientOptions);
+  await discord.start(client);
+  const seen = once(client, Events.MessageCreate);
+  const sticker = discord.owner(server).addSticker("wave");
+
+  // Act
+  alice.post(general, { stickers: [sticker, { id: "749054660769218631" }] });
+
+  // Assert
+  const [message] = (await seen) as [Message];
+  expect(message.stickers.map((s) => s.name)).toEqual(["wave", "Wave"]);
+  expect(() => alice.post(general, { stickers: [general] })).toThrow(
+    "SIN has no such sticker. Pass what addSticker returned",
+  );
+  expect(() =>
+    alice.post(general, { stickers: Array(4).fill(sticker) }),
+  ).toThrow("a message has up to 3");
 });
