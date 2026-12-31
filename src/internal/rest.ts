@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { wall } from "./runnable-clock.js";
-import { asDiscordReads } from "./sent-as-text.js";
+import { asDiscordReads, textError } from "./sent-as-text.js";
 
 export interface RestRequest {
   method: string;
@@ -251,15 +251,19 @@ export class RestRouter {
         const params = Object.fromEntries(
           route.keys.map((k, i) => [k, match[i + 1]!]),
         );
-        result = await route.handler({
-          method,
-          path,
-          params,
-          query: url.searchParams,
-          headers: req.headers,
-          body: list === this.builtins ? read : body,
-          files,
-        });
+        const refused =
+          list === this.builtins ? textError(body, path) : undefined;
+        result =
+          refused ??
+          (await route.handler({
+            method,
+            path,
+            params,
+            query: url.searchParams,
+            headers: req.headers,
+            body: list === this.builtins ? read : body,
+            files,
+          }));
         if (result === undefined) continue;
         if (route.once) list.splice(list.indexOf(route), 1);
         break;

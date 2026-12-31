@@ -8,6 +8,7 @@
 - An embed whose color is `"#ff0000"` or `"0xff"` is refused, as on Discord. `EmbedBuilder` turns `"#ff0000"` into a number; a plain object doesn't.
 - A command with a `channel_types` Discord doesn't have, or a single one outside a list, is refused.
 - Message flags that aren't a number are refused.
+- An object or a list where a text goes, such as an embed's `description: { … }`, is refused, as on Discord. The kit showed "[object Object]".
 
 ### Fixed
 

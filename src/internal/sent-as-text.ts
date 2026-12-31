@@ -1,4 +1,4 @@
-import { isObject, type Fields } from "./limits.js";
+import { formError, isObject, type Fields, type Problem } from "./limits.js";
 
 // Discord reads "5" as 5 and "true" as true in a request's body, and answers with the number or the
 // boolean. Bots send these when a value comes from process.env or a database. The test guild took each
@@ -52,6 +52,61 @@ const LISTS_OF_NUMBERS = new Set([
   "integration_types",
 ]);
 
+/** Fields that hold text. Discord reads `true` there as "True", and refuses an object or a list (2026-12-31). */
+const TEXTS = new Set([
+  "content",
+  "custom_id",
+  "description",
+  "label",
+  "name",
+  "placeholder",
+  "text",
+  "title",
+  "topic",
+  "value",
+]);
+
+/** `value` as Discord, written in Python, shows it in an error. */
+function inPython(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(inPython).join(", ")}]`;
+  if (isObject(value))
+    return `{${Object.entries(value)
+      .map(([key, field]) => `${inPython(key)}: ${inPython(field)}`)
+      .join(", ")}}`;
+  if (typeof value === "string")
+    return value.includes("'") && !value.includes('"')
+      ? `"${value}"`
+      : `'${value.replaceAll("'", String.raw`\'`)}'`;
+  if (value === null) return "None";
+  return typeof value === "boolean" ? (value ? "True" : "False") : `${value}`;
+}
+
+const notText = (value: unknown, path: Problem["path"]): Problem[] => {
+  if (Array.isArray(value))
+    return value.flatMap((item, i) => notText(item, [...path, i]));
+  if (!isObject(value)) return [];
+  return Object.entries(value).flatMap(([key, field]) => {
+    if (key === "metadata") return [];
+    const at = [...path, key];
+    return TEXTS.has(key) && typeof field === "object" && field
+      ? [
+          {
+            path: at,
+            code: "STRING_TYPE_CONVERT",
+            message: `Could not interpret "${inPython(field)}" as string.`,
+          },
+        ]
+      : notText(field, at);
+  });
+};
+
+/** What Discord answers a body with an object or a list where a text goes, such as an embed's description. */
+export const textError = (body: unknown, path: string) =>
+  // GitHub's own events have objects there, such as an issue's label.
+  /^\/webhooks\/.+\/github$/.test(path)
+    ? undefined
+    : formError(notText(body, []));
+
 /** `value` as a whole number, when Discord reads one there. Anything else is left for the checks to refuse. */
 function whole(value: unknown): unknown {
   if (typeof value === "string" && /^-?\d+$/.test(value)) return Number(value);
@@ -77,6 +132,9 @@ function readField(key: string, value: unknown): unknown {
   if (DECIMALS.has(key)) return decimal(value);
   if (LISTS_OF_NUMBERS.has(key) && Array.isArray(value))
     return value.map(whole);
+  if (TEXTS.has(key) && typeof value === "boolean") return inPython(value);
+  // A command refuses a choice whose value is a boolean.
+  if (key === "choices") return value;
   // A role connection's metadata has names of the bot's own.
   return key === "metadata" ? value : readFields(value);
 }

@@ -91,14 +91,11 @@ export function typeProblems(
 ): Problem[] {
   const problems: Problem[] = [];
   const { content } = body;
-  if (
-    (typeof content === "object" && content) ||
-    (typeof content === "number" && !Number.isInteger(content))
-  )
+  if (typeof content === "number" && !Number.isInteger(content))
     problems.push({
       path: ["content"],
       code: "STRING_TYPE_CONVERT",
-      message: `Could not interpret "${JSON.stringify(content).replaceAll('":', '": ').replaceAll('"', "'")}" as string.`,
+      message: `Could not interpret "${content}" as string.`,
     });
   listOf(["embeds"], body.embeds, problems);
   listOf(["components"], body.components, problems);

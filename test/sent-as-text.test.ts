@@ -266,3 +266,50 @@ it("sets how long a text channel's new threads stay open", async () => {
     defaultThreadRateLimitPerUser: 10,
   });
 });
+
+it.each([
+  [{ a: 1, b: null }, "{'a': 1, 'b': None}"],
+  [["it's", true], `["it's", True]`],
+])("refuses %j where a text goes", async (value, shown) => {
+  // Arrange
+  const { channel, guild } = await startBot();
+  const text = value as never;
+  const refusal = `Could not interpret "${shown}" as string.`;
+
+  // Act
+  const answers = await Promise.allSettled([
+    channel.send({ embeds: [{ title: "Rules", description: text }] }),
+    channel.send({ embeds: [{ fields: [{ name: "Rank", value: text }] }] }),
+    channel.send({
+      components: [
+        {
+          type: 1,
+          components: [{ type: 2, style: 1, label: text, custom_id: "a" }],
+        },
+      ],
+    }),
+    guild.roles.create({ name: text }),
+  ]);
+
+  // Assert
+  for (const answer of answers)
+    expect(answer).toMatchObject({
+      status: "rejected",
+      reason: { message: expect.stringContaining(refusal) },
+    });
+});
+
+it('reads true as the text "True"', async () => {
+  // Arrange
+  const { channel } = await startBot();
+
+  // Act
+  const message = await channel.send({
+    embeds: [
+      { title: "Setup", fields: [{ name: "On", value: true as never }] },
+    ],
+  });
+
+  // Assert
+  expect(message.embeds[0]!.fields[0]!.value).toBe("True");
+});
