@@ -281,7 +281,7 @@ it.each([
 
     // Assert
     const [, after] = await updated;
-    expect(after.flags.toArray()).toEqual(["BypassesVerification"]);
+    expect(after.flags.bitfield).toBe(GuildMemberFlags.BypassesVerification);
   },
 );
 
