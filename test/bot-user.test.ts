@@ -1,5 +1,11 @@
 import { once } from "node:events";
-import { Client, Events, GatewayIntentBits, Routes } from "discord.js";
+import {
+  ApplicationFlags,
+  Client,
+  Events,
+  GatewayIntentBits,
+  Routes,
+} from "discord.js";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createDiscordMock, type DiscordMock } from "../src/internal/mock.js";
 
@@ -225,9 +231,10 @@ it("describes the bot's application: its servers, and the intents turned on for 
     approximateUserInstallCount: 0,
     botPublic: true,
   });
-  expect(application.flags.toArray()).toEqual([
-    "GatewayPresenceLimited",
-    "GatewayGuildMembersLimited",
-    "GatewayMessageContentLimited",
-  ]);
+  // By bits: with discord-api-types 0.38.65, discord.js 14.26.4's toArray() adds "None".
+  expect(application.flags.bitfield).toBe(
+    ApplicationFlags.GatewayPresenceLimited |
+      ApplicationFlags.GatewayGuildMembersLimited |
+      ApplicationFlags.GatewayMessageContentLimited,
+  );
 });
