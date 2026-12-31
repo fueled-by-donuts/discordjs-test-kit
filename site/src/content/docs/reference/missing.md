@@ -3,14 +3,16 @@ title: What's missing
 description: The routes, events and fields of Discord's API the kit doesn't cover yet.
 ---
 
-The kit's tests reach 205 of the 213 REST routes a bot can call, and 76 of the 79 gateway events. If your bot calls a route the kit doesn't support, the test fails and names the route. A covered route can still lack a [field](#fields): when your bot sends one, the test fails and names the field.
+The kit's tests reach 205 of the 226 REST routes a bot can call, and 76 of the 79 gateway events. If your bot calls a route the kit doesn't support, the test fails and names the route. A covered route can still lack a [field](#fields): when your bot sends one, the test fails and names the field.
 
-Only calls a test makes through discord.js count. A route the kit answers but no test calls is listed here as missing. Another 15 routes need a user or OAuth2 token, which a bot doesn't have, so they're left out of the 213.
+Only calls a test makes through discord.js count. A route the kit answers but no test calls is listed here as missing. Another 22 routes need a user or OAuth2 token, which a bot doesn't have, so they're left out of the 226.
 
 ## By area
 
 - **App identities.** Discord lists these routes without documenting them.
 - **Group DM members.** Adding one needs an OAuth2 token from the user, which a test's members don't give.
+- **Lobbies,** which games built with the Discord Social SDK use.
+- **Changing who an invite is for one person at a time.** Replacing the whole list is covered.
 - **GitHub-compatible webhooks.** Slack-compatible ones are covered.
 - **Server integrations** such as Twitch and YouTube, and removing an integration. Other bots' integrations are covered.
 - **Three events:** Discord's docs don't say what makes it send them in a way a test could cause.
@@ -66,16 +68,29 @@ A search for messages doesn't take `embed_type` or `embed_provider`, and doesn't
 
 Each `:` stands for an id or a token.
 
-### REST routes (8)
+### REST routes (21)
 
 - `DELETE /channels/:/recipients/:`
+- `DELETE /invites/:/target-users/:`
+- `DELETE /lobbies/:`
+- `DELETE /lobbies/:/members/:`
 - `GET /applications/:/application-identities/:/:`
 - `GET /applications/:/users/:/identities/:/profile`
+- `GET /lobbies/:`
 - `GET /users/:/application-identities/:`
 - `PATCH /applications/:/users/:/identities/:/profile`
+- `PATCH /lobbies/:`
+- `POST /invites/:/target-users/bulk-add`
+- `POST /invites/:/target-users/bulk-delete`
+- `POST /lobbies`
+- `POST /lobbies/:/members/:/invites`
+- `POST /lobbies/:/members/bulk`
 - `POST /users/:/application-identities/:/:/:/delete`
 - `POST /webhooks/:/:/github`
 - `PUT /channels/:/recipients/:`
+- `PUT /invites/:/target-users/:`
+- `PUT /lobbies/:/members/:`
+- `PUT /lobbies/:/messages/:/moderation-metadata`
 
 ### Gateway events (3)
 

@@ -1,9 +1,9 @@
 {
-  "discordApiTypes": "0.38.59",
+  "discordApiTypes": "0.38.65",
   "rest": {
     "covered": 205,
-    "botCallable": 213,
-    "notBotCallable": 15
+    "botCallable": 226,
+    "notBotCallable": 22
   },
   "gateway": {
     "covered": 76,

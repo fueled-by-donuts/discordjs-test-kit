@@ -57,6 +57,22 @@ const notBotCallable: Record<string, string> = {
     "OAuth2 bearer token (interactions/application-commands#edit-application-command-permissions)",
   "PUT /applications/:/guilds/:/commands/permissions":
     "not on docs.discord.food; a bearer token like the per-command PUT, inferred",
+
+  // docs.discord.com/developers/resources/lobby says "Uses Bearer token for authorization" on these.
+  // The other lobby routes take the bot token or name none, so they count.
+  "PUT /lobbies": "OAuth2 bearer token (resources/lobby#create-or-join-lobby)",
+  "DELETE /lobbies/:/members/@me":
+    "OAuth2 bearer token (resources/lobby#leave-lobby)",
+  "PATCH /lobbies/:/channel-linking":
+    "OAuth2 bearer token (resources/lobby#link-channel-to-lobby)",
+  "GET /lobbies/:/messages":
+    "OAuth2 bearer token (resources/lobby#get-lobby-messages)",
+  "POST /lobbies/:/messages":
+    "OAuth2 bearer token (resources/lobby#send-lobby-message)",
+  "POST /lobbies/:/members/@me/invites":
+    "OAuth2 bearer token (resources/lobby#create-lobby-channel-invite-for-self)",
+  "POST /oauth2/device/authorize":
+    "client credentials, not the bot token (docs.discord.food/topics/oauth2#device-code-grant)",
 };
 
 const here = dirname(fileURLToPath(import.meta.url));
