@@ -48,7 +48,7 @@ it("prints what happened once, for a test that failed", async () => {
 
   // A test that fails only once it's over prints its log too
   expect(logOf(output, "fails on a request the kit doesn't model")).toContain(
-    "bot: GET /sticker-packs → 404 discordjs-test-kit: no handler for GET /sticker-packs",
+    "bot: GET /users/1/application-identities/1 → 404 discordjs-test-kit: no handler for GET /users/1/application-identities/1",
   );
   const crashed = logOf(output, "fails on a crash, with a token in it");
   expect(crashed.at(-1)).toMatch(

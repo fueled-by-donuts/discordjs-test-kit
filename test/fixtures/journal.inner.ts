@@ -19,7 +19,7 @@ it("fails an assertion", async () => {
 
 it("fails on a request the kit doesn't model", async () => {
   const { alice, general, discord, client } = await boot(async () => {
-    await client.rest.get("/sticker-packs").catch(() => {});
+    await client.rest.get("/users/1/application-identities/1").catch(() => {});
   });
   alice.post(general, { content: "stickers?" });
   await discord.waitForIdle();

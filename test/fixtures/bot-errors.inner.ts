@@ -65,7 +65,9 @@ it("fails an assertion too", async () => {
 
 it("asks for something the kit doesn't model too", async () => {
   const { alice, general, discord } = await boot(async (message) => {
-    await message.client.rest.get("/sticker-packs").catch(() => {});
+    await message.client.rest
+      .get("/users/1/application-identities/1")
+      .catch(() => {});
     (null as never as string).trim();
   });
   alice.post(general, { content: "hello" });
