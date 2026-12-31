@@ -59,7 +59,7 @@
   },
   "dependencies": {
     "discord-api-types": "^0.38.59",
-    "ws": "^8.23.0"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@discordjs/voice": "^0.19.2",
