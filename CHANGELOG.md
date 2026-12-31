@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.14.0
+
+74 more open-source bots were run on the kit. Channel names, numbers sent as text, and objects sent where a text goes now get the answer a real Discord server gave to the same requests. A member can speak in voice, a link can show its preview, a server can be boosted, and the kit takes the components Discord released on December 17.
 
 ### New
 
@@ -30,7 +32,7 @@
 - `bulkDelete()` resolves before the bot gets `messageDeleteBulk`, as on the test server, 43 times out of 43. The kit sent the event first. A test that reads what the bot does on that event right after the bulk delete has to wait for it, for instance with `discord.waitForMessage`.
 - When a role is deleted, the bot first gets `guildMemberUpdate` for each member who had it (with the GuildMembers intent), so `role.members` is empty in `roleDelete`. The kit sent `roleDelete` only.
 
-### Fixed
+### Fixes
 
 - `deferReply({ withResponse: true })` gives the bot the "thinking…" message, as Discord does. A bot that read `response.resource.message` after deferring, to measure its ping for one, crashed or stayed silent in a test and works on Discord.
 - A number or a boolean the bot sends as text, such as a slowmode of `"5"` from `process.env`, a button's `disabled: "false"` or a command's `required: "true"`, is read as Discord reads it.
