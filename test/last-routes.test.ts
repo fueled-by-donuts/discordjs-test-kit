@@ -5,6 +5,7 @@ import {
   GatewayIntentBits,
   WebhookClient,
   type TextChannel as DjsTextChannel,
+  Routes,
 } from "discord.js";
 import { expect, it } from "vitest";
 import { createDiscord, Permission } from "../src/index.js";
@@ -71,41 +72,55 @@ it("refuses the whole member list twice within 30 seconds, as Discord does", asy
   expect(data.retry_after).toBeLessThanOrEqual(30);
 });
 
+// By route: discord.js 14.26.4, the oldest version the kit supports, has no method for these lists.
 it("limits an invite to the users in a file", async () => {
   // Arrange
   const { discord, server, general, client, start } = await world();
   const other = discord.guild("Other");
   const alice = discord.member(other, "alice");
   await start(Permission.CreateInstantInvite);
-  const channel = client.channels.cache.get(general.id) as DjsTextChannel;
-  const csv = (...lines: string[]) => Buffer.from(lines.join("\n"));
+  const csv = (...lines: string[]) => ({
+    files: [
+      {
+        key: "target_users_file",
+        name: "users.csv",
+        data: Buffer.from(lines.join("\n")),
+      },
+    ],
+  });
+  const create = (options: object) =>
+    client.rest.post(Routes.channelInvites(general.id), options) as Promise<{
+      code: string;
+    }>;
+  const list = (code: string) =>
+    client.rest.get(`/invites/${code}/target-users`) as Promise<ArrayBuffer>;
+  const status = (code: string) =>
+    client.rest.get(`/invites/${code}/target-users/job-status`) as Promise<{
+      status: number;
+      total_users: number;
+    }>;
 
   // Act
-  const invite = await channel.createInvite({
-    targetUsersFile: csv("user_id", alice.id, alice.id),
-  });
-  const early = invite.fetchTargetUsers();
-  await expect(early).rejects.toMatchObject({ status: 400, code: 40115 });
-  const working = await invite.fetchTargetUsersJobStatus();
+  const { code } = await create(csv("user_id", alice.id, alice.id));
+  await expect(list(code)).rejects.toMatchObject({ status: 400, code: 40115 });
+  const working = await status(code);
   await discord.skipTime(1_000);
-  const done = await invite.fetchTargetUsersJobStatus();
+  const done = await status(code);
 
   // Assert
-  expect([working.status, done.status, done.totalUsers]).toEqual([1, 2, 1]);
-  expect((await invite.fetchTargetUsers()).toString()).toBe(
+  expect([working.status, done.status, done.total_users]).toEqual([1, 2, 1]);
+  expect(Buffer.from(await list(code)).toString()).toBe(
     `user_id\r\n${alice.id}\r\n`,
   );
   await expect(
-    invite.updateTargetUsers(csv("user_id", "abc")),
+    client.rest.put(`/invites/${code}/target-users`, csv("user_id", "abc")),
   ).rejects.toMatchObject({ code: 50035 });
-  expect(() => discord.member(server, "bob", { invite: invite.code })).toThrow(
+  expect(() => discord.member(server, "bob", { invite: code })).toThrow(
     "for the users the bot listed only",
   );
-  const open = await channel.createInvite({ unique: true });
-  await expect(open.fetchTargetUsers()).rejects.toMatchObject({ code: 10129 });
-  await expect(open.fetchTargetUsersJobStatus()).rejects.toMatchObject({
-    code: 10124,
-  });
+  const open = await create({ body: { unique: true } });
+  await expect(list(open.code)).rejects.toMatchObject({ code: 10129 });
+  await expect(status(open.code)).rejects.toMatchObject({ code: 10124 });
 });
 
 it("posts a Slack message as Discord translates it", async () => {
@@ -201,7 +216,10 @@ it("answers that an activity nobody launched doesn't exist", async () => {
   await start();
 
   // Act
-  const looked = client.application!.fetchActivityInstance("i-1-gc-2-3");
+  // By route: discord.js 14.26.4 has no fetchActivityInstance().
+  const looked = client.rest.get(
+    `/applications/${client.application!.id}/activity-instances/i-1-gc-2-3`,
+  );
 
   // Assert
   await expect(looked).rejects.toMatchObject({ status: 404, code: 0 });
