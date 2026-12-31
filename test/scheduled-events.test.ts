@@ -5,7 +5,9 @@ import {
   GatewayIntentBits,
   GuildScheduledEventEntityType,
   GuildScheduledEventPrivacyLevel,
+  GuildScheduledEventRecurrenceRuleFrequency as Every,
   GuildScheduledEventStatus,
+  type GuildScheduledEventRecurrenceRuleOptions,
 } from "discord.js";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createDiscordMock, type DiscordMock } from "../src/internal/mock.js";
@@ -392,4 +394,157 @@ it("schedules an event on a stage, for a bot that could moderate it", async () =
   await expect(create(lobby.id)).rejects.toThrow(
     "channel_id[GUILD_SCHEDULED_EVENT_INVALID_CHANNEL_TYPE]: Invalid channel type for event.",
   );
+});
+
+/** A server where the bot can create events, and a Sunday at noon to start them on. */
+async function calendar() {
+  const guild = mock.createGuild("g");
+  mock.grantBot(Permission.CreateEvents);
+  await login([GatewayIntentBits.Guilds]);
+  const sunday = new Date();
+  sunday.setUTCHours(12, 0, 0, 0);
+  sunday.setUTCDate(sunday.getUTCDate() + 14 - sunday.getUTCDay());
+  const { scheduledEvents } = client.guilds.cache.get(guild.id)!;
+  const create = (rule: object) =>
+    scheduledEvents.create({
+      name: "Raid night",
+      scheduledStartTime: sunday,
+      scheduledEndTime: sunday.getTime() + 3_600_000,
+      privacyLevel: GuildScheduledEventPrivacyLevel.GuildOnly,
+      entityType: GuildScheduledEventEntityType.External,
+      entityMetadata: { location: "The arcade" },
+      recurrenceRule: {
+        startAt: sunday,
+        ...rule,
+      } as GuildScheduledEventRecurrenceRuleOptions,
+    });
+  return { sunday, create };
+}
+
+const days = 86_400_000;
+
+// The test guild moved each of these the same way, 2026-12-31.
+it.each([
+  ["each day", { frequency: Every.Daily, interval: 1 }, 1],
+  [
+    "Tuesday to Saturday",
+    { frequency: Every.Daily, interval: 1, byWeekday: [5, 1, 2, 3, 4] },
+    2,
+  ],
+  ["each week", { frequency: Every.Weekly, interval: 1, byWeekday: [6] }, 7],
+  ["each Tuesday", { frequency: Every.Weekly, interval: 1, byWeekday: [1] }, 2],
+  [
+    "every other week",
+    { frequency: Every.Weekly, interval: 2, byWeekday: [6] },
+    14,
+  ],
+] as const)(
+  "schedules an event that repeats %s for its next date when it ends",
+  async (_, rule, later) => {
+    // Arrange
+    const { sunday, create } = await calendar();
+    const event = await create(rule);
+
+    // Act
+    await event.edit({ status: GuildScheduledEventStatus.Active });
+    const ended = await event.edit({
+      status: GuildScheduledEventStatus.Completed,
+    });
+
+    // Assert
+    expect(ended.status).toBe(GuildScheduledEventStatus.Scheduled);
+    expect(ended.scheduledStartTimestamp! - sunday.getTime()).toBe(
+      later * days,
+    );
+    expect(ended.scheduledEndTimestamp! - ended.scheduledStartTimestamp!).toBe(
+      3_600_000,
+    );
+    expect(ended.recurrenceRule!.startTimestamp).toBe(sunday.getTime());
+  },
+);
+
+it("schedules a monthly event on the same weekday of the next month, and a yearly one a year later", async () => {
+  // Arrange
+  const { sunday, create } = await calendar();
+  const nth = Math.min(4, Math.ceil(sunday.getUTCDate() / 7)) as 1 | 2 | 3 | 4;
+  const end = async (event: Awaited<ReturnType<typeof create>>) => {
+    await event.edit({ status: GuildScheduledEventStatus.Active });
+    await event.edit({ status: GuildScheduledEventStatus.Completed });
+    return event.scheduledStartAt!;
+  };
+
+  // Act
+  const monthly = await end(
+    await create({
+      frequency: Every.Monthly,
+      interval: 1,
+      byNWeekday: [{ n: nth, day: 6 }],
+    }),
+  );
+  const yearly = await end(
+    await create({
+      frequency: Every.Yearly,
+      interval: 1,
+      byMonth: [3],
+      byMonthDay: [14],
+    }),
+  );
+
+  // Assert
+  expect(monthly.getTime()).toBeGreaterThan(sunday.getTime());
+  expect([monthly.getUTCDay(), Math.ceil(monthly.getUTCDate() / 7)]).toEqual([
+    0,
+    nth,
+  ]);
+  expect([yearly.getUTCMonth() + 1, yearly.getUTCDate()]).toEqual([3, 14]);
+});
+
+it("ends a repeating event for good when it's canceled or stops repeating", async () => {
+  // Arrange
+  const { create } = await calendar();
+  const canceled = await create({ frequency: Every.Daily, interval: 1 });
+  const stopped = await create({ frequency: Every.Daily, interval: 1 });
+
+  // Act
+  await canceled.edit({ status: GuildScheduledEventStatus.Canceled });
+  await stopped.edit({
+    status: GuildScheduledEventStatus.Active,
+    recurrenceRule: null,
+  });
+  await stopped.edit({ status: GuildScheduledEventStatus.Completed });
+
+  // Assert
+  expect(canceled.status).toBe(GuildScheduledEventStatus.Canceled);
+  expect(stopped.status).toBe(GuildScheduledEventStatus.Completed);
+});
+
+// As the test guild answered, 2026-12-31.
+it.each([
+  ["_UNSUPPORTED", { frequency: Every.Daily, interval: 2 }],
+  ["_UNSUPPORTED", { frequency: Every.Weekly, interval: 3 }],
+  ["_WEEKLY", { frequency: Every.Weekly, interval: 1, byWeekday: [0, 1] }],
+  ["_WEEKDAY", { frequency: Every.Daily, interval: 1, byWeekday: [0, 2] }],
+  [
+    "_MONTHLY",
+    { frequency: Every.Weekly, interval: 1, byNWeekday: [{ n: 1, day: 6 }] },
+  ],
+  ["_YEARLY", { frequency: Every.Yearly, interval: 1, byMonth: [1] }],
+  [
+    'Value "8" is not a valid enum value',
+    { frequency: Every.Weekly, interval: 1, byWeekday: [8] },
+  ],
+  [
+    "int32 value should be less than or equal to 5",
+    { frequency: Every.Monthly, interval: 1, byNWeekday: [{ n: 6, day: 6 }] },
+  ],
+  ['Value "9" is not a valid enum value', { frequency: 9, interval: 1 }],
+])("refuses a rule with %s", async (why, rule) => {
+  // Arrange
+  const { create } = await calendar();
+
+  // Act
+  const created = create(rule);
+
+  // Assert
+  await expect(created).rejects.toThrow(why);
 });

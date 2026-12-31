@@ -24,6 +24,12 @@ import {
 } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, Permission } from "./payloads.js";
+import {
+  malformedRule,
+  nextOccurrence,
+  storedRule,
+  unsupportedRule,
+} from "./recurrence.js";
 import { respond, type RestHandler } from "./rest.js";
 import { snowflake } from "./snowflake.js";
 import type { GuildRecord } from "./state.js";
@@ -34,7 +40,7 @@ import type { GuildRecord } from "./state.js";
 // "The inner payload is a guild scheduled event object"), events/gateway (GUILD_SCHEDULED_EVENTS),
 // resources/audit-log (GUILD_SCHEDULED_EVENT_CREATE 100, UPDATE 101, DELETE 102), and
 // docs.discord.food/resources/guild-scheduled-event for the bot's Create, Modify and Delete and
-// List Guild Scheduled Event Users. Stage events and recurrence aren't modelled.
+// List Guild Scheduled Event Users. Exceptions to a recurring event aren't modelled.
 
 /** Where an event happens: a voice channel, or a place outside Discord. */
 export type EventPlace = { channel: APIChannel } | { location: string };
@@ -463,6 +469,7 @@ export function registerScheduledEventRoutes(
                 )),
           ]
         : []),
+      ...malformedRule(body.recurrence_rule),
     ]);
     if (malformed) return malformed;
 
@@ -555,6 +562,7 @@ export function registerScheduledEventRoutes(
         );
     if (event && status != null)
       problems.push(...statusProblems(event, status));
+    problems.push(...unsupportedRule(body.recurrence_rule));
     return formError(problems);
   }
 
@@ -595,7 +603,7 @@ export function registerScheduledEventRoutes(
   // Create Guild Scheduled Event. A VOICE event needs a voice channel_id, an EXTERNAL one
   // entity_metadata.location and scheduled_end_time. `image` sets the cover, any kind of picture; data
   // that isn't one leaves the event without (test guild, 2026-12-29). A STAGE_INSTANCE event is a voice one
-  // in a stage channel; the test guild can't have one. A recurrence_rule is a Gap, as is the 100 SCHEDULED/ACTIVE limit, whose error isn't documented.
+  // in a stage channel; the test guild can't have one. The 100 SCHEDULED/ACTIVE limit is a Gap: its error isn't documented.
   rest.route(
     "POST",
     "/guilds/:guildId/scheduled-events",
@@ -605,8 +613,6 @@ export function registerScheduledEventRoutes(
       const body = (req.body ?? {}) as Record<string, unknown>;
       const invalid = eventError(guild, body);
       if (invalid) return invalid;
-      if (body.recurrence_rule != null)
-        return rest.gap("a recurring scheduled event");
       const active = scheduledEventsIn(mock, guild.id).filter(
         (e) => !FINISHED.includes(e.status),
       );
@@ -631,7 +637,7 @@ export function registerScheduledEventRoutes(
         entity_id: null,
         entity_metadata: channelId ? null : placeOf(body.entity_metadata),
         image: pictureFrom(body.image).hash ?? null,
-        recurrence_rule: null,
+        recurrence_rule: storedRule(body.recurrence_rule),
         sku_ids: [],
         guild_scheduled_event_exceptions: [],
       } as APIGuildScheduledEvent;
@@ -643,8 +649,8 @@ export function registerScheduledEventRoutes(
   );
 
   // Modify Guild Scheduled Event. `image` replaces the cover, and null or data that isn't a picture takes
-  // it away. An event that's over takes no change (all from the test guild, 2026-12-29). A new
-  // recurrence_rule is a Gap. Someone else's event needs Manage Events.
+  // it away. An event that's over takes no change (all from the test guild, 2026-12-29). Someone
+  // else's event needs Manage Events.
   const MODIFIABLE = [
     "name",
     "description",
@@ -656,6 +662,7 @@ export function registerScheduledEventRoutes(
     "channel_id",
     "privacy_level",
     "image",
+    "recurrence_rule",
   ];
   rest.route(
     "PATCH",
@@ -666,11 +673,7 @@ export function registerScheduledEventRoutes(
       const event = eventIn(guild, req.params.eventId!);
       if (!event) return unknownEvent();
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const other = Object.keys(body).find(
-        (key) =>
-          !MODIFIABLE.includes(key) &&
-          !(key === "recurrence_rule" && body[key] === null),
-      );
+      const other = Object.keys(body).find((key) => !MODIFIABLE.includes(key));
       if (other) return rest.gap(`PATCH a scheduled event's ${other}`);
       const refused = denied(guild, event);
       if (refused) return refused;
@@ -705,7 +708,26 @@ export function registerScheduledEventRoutes(
         changed.scheduled_start_time = isoDate(body.scheduled_start_time)!;
       if ("scheduled_end_time" in body)
         changed.scheduled_end_time = isoDate(body.scheduled_end_time);
+      if ("recurrence_rule" in body)
+        changed.recurrence_rule = storedRule(body.recurrence_rule);
       if (body.status != null) changed.status = Number(body.status);
+      // A recurring event that ends is scheduled again, for its next date (test guild, 2026-12-31).
+      const from = Date.parse(event.scheduled_start_time);
+      const next =
+        event.recurrence_rule &&
+        event.status === GuildScheduledEventStatus.Completed
+          ? nextOccurrence(event.recurrence_rule, from)
+          : undefined;
+      if (next) {
+        changed.status = GuildScheduledEventStatus.Scheduled;
+        changed.scheduled_start_time = next.toISOString();
+        if (event.scheduled_end_time)
+          changed.scheduled_end_time = isoDate(
+            new Date(
+              Date.parse(event.scheduled_end_time) + next.getTime() - from,
+            ).toISOString(),
+          );
+      }
       if (body.entity_type != null)
         changed.entity_type = body.entity_type as GuildScheduledEventEntityType;
       if ("entity_metadata" in body)
