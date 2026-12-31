@@ -32,6 +32,7 @@ import {
   typeProblems,
 } from "./message-rules.js";
 import type { DiscordMock } from "./mock.js";
+import { premiumProblems } from "./monetization.js";
 import { computePermissions, Permission } from "./payloads.js";
 import { pingsOf, textDisplaysIn } from "./pings.js";
 import { pollFrom } from "./polls.js";
@@ -259,6 +260,7 @@ export function newMessage(
       ...authorProblems(body),
       ...problems,
       ...(wrong.length ? [] : mediaProblems(components, files)),
+      ...premiumProblems(mock.state, components),
       ...(v2 && !wrong.length
         ? legacyProblems({ ...body, content, embeds })
         : []),
@@ -488,6 +490,7 @@ export function messageEdit(
       ...mentionProblems(body.allowed_mentions),
       ...problems,
       ...(wrong.length ? [] : mediaProblems(body.components ?? [], now.files)),
+      ...premiumProblems(mock.state, body.components ?? []),
       ...(!wrong.length &&
       body.flags != null &&
       before & ~body.flags & IsComponentsV2

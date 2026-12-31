@@ -106,7 +106,12 @@ import {
 import { banUser, kickMember, registerMemberRoutes } from "./members.js";
 import { messageEdit, newMessage } from "./message-body.js";
 import { registerMessageRoutes } from "./messages.js";
-import { registerMonetizationRoutes } from "./monetization.js";
+import {
+  closePeriod,
+  entitlementsFor,
+  nextPeriodEnd,
+  registerMonetizationRoutes,
+} from "./monetization.js";
 import {
   ALL_PERMISSIONS,
   computePermissions,
@@ -1425,7 +1430,7 @@ export class DiscordMock {
    * a query. The wait for that shrinks as timers fire, so a long loop costs half a second in all, unless the bot
    * turns out to do such work: then it lasts three times as long as the bot took, for 2 seconds in all.
    */
-  async skipTime(ms: number, quietMs: number): Promise<void> {
+  private async passTime(ms: number, quietMs: number): Promise<void> {
     let working = 0;
     let left = 2_000;
     this.longestThought = 0;
@@ -1449,6 +1454,19 @@ export class DiscordMock {
       }
     });
     await this.waitForIdle({ quietMs });
+  }
+
+  /** `passTime`, stopping where a subscription renews or ends. */
+  async skipTime(ms: number, quietMs: number): Promise<void> {
+    const until = Date.now() + ms;
+    for (;;) {
+      const due = nextPeriodEnd(this.state, until);
+      if (!due) break;
+      const left = Date.parse(due.current_period_end) - Date.now();
+      if (left > 0) await this.passTime(left, quietMs);
+      closePeriod(this, due);
+    }
+    await this.passTime(Math.max(0, until - Date.now()), quietMs);
   }
 
   /** The next message created or edited that matches `predicate`. */
@@ -2265,7 +2283,7 @@ export class DiscordMock {
     // URL and a premium button (style 6) opens a purchase; neither sends the bot an interaction.
     if (!("custom_id" in button))
       throw new Error(
-        `discordjs-test-kit: button ${visibleLabel(button)} ${button.style === 6 ? "opens a purchase" : "opens a URL"}; the bot gets no interaction`,
+        `discordjs-test-kit: button ${visibleLabel(button)} ${button.style === 6 ? "opens a purchase" : "opens a URL"}; the bot gets no interaction${button.style === 6 ? ". To buy, use alice.buy(sku)" : ""}`,
       );
     const channel = this.state.requireChannel(message.channel_id);
     return this.dispatchInteraction(
@@ -2658,7 +2676,7 @@ export class DiscordMock {
       app_permissions: String(botPerms),
       locale: "en-US",
       guild_locale: "en-US",
-      entitlements: [],
+      entitlements: entitlementsFor(this.state, user.id, guild?.id),
       authorizing_integration_owners: { 0: guild?.id ?? "0" },
       context: guild ? 0 : 1,
       // reference#uploading-files: "The default limit is 20 MiB".

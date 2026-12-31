@@ -297,7 +297,7 @@ function buttonMeaning(path: Path, button: Fields): Problem[] {
   // Discord reads the text "5" as 5 (test guild, 2026-12-30).
   const style = Number(button.style);
   const problems = emojiProblems(path, emoji);
-  // Its SKU is taken as it comes: the World has none, so it can't tell which are published.
+  // Whether its SKU exists is premiumProblems' to say, in monetization.ts.
   if (style === ButtonStyle.Premium) {
     if (button.sku_id == null)
       return [

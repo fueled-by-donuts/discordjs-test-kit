@@ -45,6 +45,11 @@ import {
   type MessageParts,
 } from "./attachments.js";
 import { emojiKey } from "./emojis.js";
+import type {
+  EntitlementRecord,
+  SkuRecord,
+  SubscriptionRecord,
+} from "./monetization.js";
 import type { Pings } from "./pings.js";
 import { snowflake } from "./snowflake.js";
 
@@ -309,6 +314,11 @@ export class DiscordState extends EventEmitter<{
   /** The app's linked-role metadata records, set with PUT role-connections/metadata. */
   applicationRoleConnectionMetadata: APIApplicationRoleConnectionMetadata[] =
     [];
+  /** What the app sells, by SKU id. */
+  readonly skus = new Map<string, SkuRecord>();
+  readonly entitlements = new Map<string, EntitlementRecord>();
+  readonly deletedEntitlements = new Map<string, EntitlementRecord>();
+  readonly subscriptions = new Map<string, SubscriptionRecord>();
   readonly bot: APIUser;
 
   constructor() {

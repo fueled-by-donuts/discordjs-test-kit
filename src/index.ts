@@ -40,6 +40,13 @@ import {
   type Position,
   type UserMessage,
 } from "./internal/mock.js";
+import {
+  buy,
+  cancelSubscription,
+  createSku,
+  endSubscription,
+  refund,
+} from "./internal/monetization.js";
 import { computePermissions, Permission } from "./internal/payloads.js";
 import {
   runningCheck,
@@ -120,6 +127,8 @@ export type ShownEmoji = APIPartialEmoji & { readonly [kind]?: never };
 export type Sticker<G extends string = string> = Handle<"sticker", G>;
 /** A scheduled event, which members create with `member.createEvent`. */
 export type ScheduledEvent<G extends string = string> = Handle<"event", G>;
+/** Something the app sells, made with `discord.sku`. */
+export type Sku = Handle<"sku", string>;
 /** What a member can pick in a user, role, mentionable or channel select. */
 export type Pickable<G extends string = string> =
   | Member<G>
@@ -429,6 +438,29 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
    * ```
    */
   acceptRules(): void;
+  /**
+   * Buys `sku` in the Discord app. The bot hears `entitlementCreate`, and their interactions carry the
+   * entitlement from then on. A server subscription is for this member's server, and everyone's
+   * interactions there carry it. For a subscription the bot also hears `subscriptionCreate` and
+   * `subscriptionUpdate`. It renews each month: `skipTime` past the date sends `subscriptionUpdate`.
+   * @example
+   * ```ts
+   * const premium = discord.sku("Premium", "server subscription");
+   * alice.buy(premium);
+   * await alice.runCommand(general, "backup"); // the bot sees that the server paid
+   * ```
+   */
+  buy(sku: Sku): void;
+  /**
+   * Cancels a subscription they bought. The bot hears `subscriptionUpdate`, and they keep what they paid
+   * for until the month is over: only then does the bot hear `entitlementUpdate`.
+   * @example
+   * ```ts
+   * alice.cancelSubscription(premium);
+   * await discord.skipTime(31 * 24 * 60 * 60 * 1000); // the month is over
+   * ```
+   */
+  cancelSubscription(sku: Sku): void;
   /**
    * Leaves the guild. The bot hears `guildMemberRemove` with GuildMembers.
    * @example
@@ -1164,6 +1196,47 @@ class Discord {
   }
 
   /**
+   * Something the app sells. A bot usually reads the SKU's id from its settings, so make it before the
+   * bot starts and put `sku.id` there. A `"one-time purchase"` is kept for good, and a `"consumable"` can
+   * be bought again once the bot consumes it.
+   * @example
+   * ```ts
+   * const premium = discord.sku("Premium", "server subscription");
+   * process.env.PREMIUM_SKU_ID = premium.id;
+   * ```
+   */
+  sku(
+    name: string,
+    type:
+      | "server subscription"
+      | "member subscription"
+      | "one-time purchase"
+      | "consumable",
+  ): Sku {
+    return handle(createSku(this.mock.state, name, type).id, name);
+  }
+
+  /**
+   * Discord refunds what `member` bought: the bot hears `entitlementDelete`.
+   * @example discord.refund(alice, premium); // the bot should take the premium role back
+   */
+  refund(member: Member, sku: Sku): void {
+    this.acted("refund", member, sku);
+    refund(this.mock, ...purchase(this.mock, member, sku));
+  }
+
+  /**
+   * Discord ends `member`'s subscription at once, as when their card keeps being refused. The bot hears
+   * `entitlementUpdate`, with `endsAt` now in the past, and `subscriptionUpdate`. For one they canceled,
+   * use `member.cancelSubscription`.
+   * @example discord.endSubscription(alice, premium);
+   */
+  endSubscription(member: Member, sku: Sku): void {
+    this.acted("endSubscription", member, sku);
+    endSubscription(this.mock, ...purchase(this.mock, member, sku));
+  }
+
+  /**
    * The admins of `guild` kick the bot. It gets `guildDelete` and hears nothing from the guild
    * after, as on Discord; its members can no longer use its commands there.
    * @example discord.kickBot(server); // a bot that cleans up its settings on guildDelete should
@@ -1761,7 +1834,7 @@ class MemberActor {
     private readonly mock: DiscordMock,
     private readonly markAction: () => void,
     private readonly quietTimeMs: number,
-    private readonly guildId: string,
+    readonly guildId: string,
     readonly id: string,
     readonly name: string,
   ) {}
@@ -2015,6 +2088,16 @@ class MemberActor {
     this.markAction();
     const guild = this.mock.state.requireGuild(this.guildId);
     acceptRules(this.mock, guild, this.user());
+  }
+
+  buy(sku: Sku): void {
+    this.markAction();
+    buy(this.mock, ...purchase(this.mock, this, sku));
+  }
+
+  cancelSubscription(sku: Sku): void {
+    this.markAction();
+    cancelSubscription(this.mock, ...purchase(this.mock, this, sku));
   }
 
   leaveGuild(): void {
@@ -2405,6 +2488,24 @@ function optionIds(options: Record<string, OptionValue>) {
 }
 
 /** Handles exist only in types; at run time they're the entity's id and name. */
+/** What `sku` is, and who buys it from which server. */
+function purchase(
+  { state }: DiscordMock,
+  buyer: Member | MemberActor,
+  sku: Sku,
+) {
+  const found = state.skus.get(sku.id);
+  if (!found)
+    throw new Error(
+      `discordjs-test-kit: "${sku.name}" isn't for sale in this test. Make it with discord.sku`,
+    );
+  const { id, guildId } = buyer as MemberActor;
+  return [
+    found,
+    { user: state.requireUser(id), guild: state.requireGuild(guildId) },
+  ] as const;
+}
+
 function handle<T>(id: string, name: string): T {
   return { id, name } as T;
 }
