@@ -1048,10 +1048,16 @@ export class DiscordState extends EventEmitter<{
     const next = new Map<string, APIApplicationCommand>();
     // docs.discord.food/interactions/application-commands: bulk overwrite replaces the scope;
     // a command whose name (and type) already exists keeps its id.
-    for (const body of bodies) {
+    // One that brings the id of a registered command is that command, renamed or not (test guild, 2026-12-31).
+    // That a name whose id another one takes gets a new id is inferred, not checked.
+    const given = bodies.map((body) => (body as { id?: string }).id);
+    bodies.forEach((body, i) => {
       const key = commandKey(body);
-      next.set(key, this.buildCommand(scope, body, existing?.get(key)?.id));
-    }
+      const named = existing?.get(key)?.id;
+      const id =
+        given[i] ?? (named && given.includes(named) ? undefined : named);
+      next.set(key, this.buildCommand(scope, body, id));
+    });
     this.commands.set(scope, next);
     return [...next.values()];
   }
@@ -1088,6 +1094,8 @@ export class DiscordState extends EventEmitter<{
       ...("options" in patch && patch.options
         ? { options: optionsKept(patch.options) }
         : {}),
+      id: previous.id,
+      application_id: previous.application_id,
       guild_id: previous.guild_id,
       version: snowflake(),
     } as APIApplicationCommand;
@@ -1134,9 +1142,6 @@ export class DiscordState extends EventEmitter<{
     id = snowflake(),
   ): APIApplicationCommand {
     return {
-      id,
-      application_id: this.applicationId,
-      version: snowflake(),
       default_member_permissions: null,
       type: 1,
       description: "",
@@ -1144,7 +1149,10 @@ export class DiscordState extends EventEmitter<{
       ...("options" in body && body.options
         ? { options: optionsKept(body.options) }
         : {}),
-      // The route decides the server, whatever a copied command's body says (test guild, 2026-12-29).
+      // Discord sets these, whatever a copied command's body says (test guild, 2026-12-29 and 2026-12-31).
+      id,
+      application_id: this.applicationId,
+      version: snowflake(),
       guild_id: scope === "global" ? undefined : scope,
     } as APIApplicationCommand;
   }
@@ -1211,8 +1219,11 @@ export class DiscordState extends EventEmitter<{
 function optionsKept(
   options: APIApplicationCommandOption[],
 ): APIApplicationCommandOption[] {
-  const { Integer, Number: Float } = ApplicationCommandOptionType;
-  return options.map((option) => {
+  const { Integer, Number: Float, String: Text } = ApplicationCommandOptionType;
+  return options.map(({ ...option }) => {
+    // Only these three can suggest: on another type it's left out (test guild, 2026-12-31).
+    if (![Integer, Float, Text].includes(option.type))
+      delete (option as { autocomplete?: boolean }).autocomplete;
     if ("options" in option && option.options)
       return {
         ...option,

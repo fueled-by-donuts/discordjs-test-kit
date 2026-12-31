@@ -5,6 +5,7 @@ import {
 } from "discord-api-types/v10";
 import {
   badLength,
+  idProblems,
   listOf,
   notInEnum,
   outOfRange,
@@ -333,11 +334,39 @@ export function commandProblems(command: Fields, path: Path = []): Problem[] {
 }
 
 /** What Discord refuses in a whole list of commands: each one's problems, then the names used twice. */
-export function commandListProblems(commands: Fields[]): Problem[] {
-  const problems = commands.flatMap((command, i) =>
-    commandProblems(command, [i]),
-  );
+export function commandListProblems(
+  commands: Fields[],
+  registered: ReadonlySet<string>,
+): Problem[] {
+  const problems = commands.flatMap((command, i) => [
+    ...(command.id == null ? [] : idProblems([i, "id"], command.id)),
+    ...commandProblems(command, [i]),
+  ]);
   if (problems.length) return problems;
+  // Only a list takes ids, each of a command already registered there: a new command's `id` is ignored
+  // (test guild, 2026-12-31).
+  const ids = commands.map(({ id }) => id);
+  const badIds = ids.flatMap((id, i) => {
+    if (id == null) return [];
+    if (!registered.has(String(id)))
+      return [
+        {
+          path: [i],
+          code: "APPLICATION_COMMANDS_INVALID_ID",
+          message: "Invalid application command id provided",
+        },
+      ];
+    return ids.indexOf(id) < i
+      ? [
+          {
+            path: [i],
+            code: "APPLICATION_COMMANDS_DUPLICATE_ID",
+            message: "Application command ids must be unique",
+          },
+        ]
+      : [];
+  });
+  if (badIds.length) return badIds;
   const keys = commands.map(({ type, name }) => `${type ?? 1}:${name}`);
   return keys.flatMap((key, i) =>
     keys.indexOf(key) < i

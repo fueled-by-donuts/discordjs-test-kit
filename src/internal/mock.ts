@@ -2900,7 +2900,16 @@ export class DiscordMock {
         const commands = listOf([], req.body, wrong);
         const refused =
           formError(wrong) ??
-          formError(commandListProblems(commands)) ??
+          formError(
+            commandListProblems(
+              commands,
+              new Set(
+                [
+                  ...(state.commands.get(scope(req.params))?.values() ?? []),
+                ].map((c) => c.id),
+              ),
+            ),
+          ) ??
           guildEntryPoint(commands, req.params.guildId) ??
           tooManyCommands(commands);
         if (refused) return refused;
