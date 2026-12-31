@@ -1984,10 +1984,16 @@ class MemberActor {
   private async answer(run: InteractionRun, form?: Form): Promise<APIMessage> {
     await run.acknowledged();
     if (!form) return run.reply();
-    if (!run.modal)
-      throw new Error(
-        `discordjs-test-kit: ${this.name} was given a form to fill, but the bot answered without opening one`,
+    if (!run.modal) {
+      // Often why there's no form: "Slow down, try again in 10s".
+      const said = await run.reply().then(
+        (message) => (message === run.source ? "" : ` ${shown(message)}`),
+        () => "",
       );
+      throw new Error(
+        `discordjs-test-kit: ${this.name} was given a form to fill, but the bot answered${said} without opening one`,
+      );
+    }
     return this.mock.as(this.user()).submitForm(run, form).reply();
   }
 

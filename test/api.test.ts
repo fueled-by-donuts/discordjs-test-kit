@@ -721,6 +721,16 @@ it("refuses a form the Discord app wouldn't submit, and says when the bot opened
   await expect(
     alice.runCommand(generalChannel, "feedback", {}, { Title: "x" }),
   ).rejects.toThrow('has no field "Title"');
+  await expect(
+    alice.runCommand(
+      generalChannel,
+      "echo",
+      { text: "Slow down" },
+      { Topic: "x" },
+    ),
+  ).rejects.toThrow(
+    'alice was given a form to fill, but the bot answered "Slow down" without opening one',
+  );
 });
 
 it("fails one channel by its literal path, and leaves the others working", async () => {
