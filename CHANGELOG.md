@@ -7,6 +7,7 @@
 - `await alice.speak()`: a member speaks in the voice channel they're in, so a bot that records or transcribes voice can be tested. The error says when the bot joined deafened, which `joinVoiceChannel` does unless it's given `selfDeaf: false`.
 - The bot can schedule an event that repeats (`recurrenceRule`). When it ends, it's scheduled again for its next date, as on Discord, so a bot that waits for `Completed` never sees it.
 - The bot can let a member past the verification level (`member.setFlags(GuildMemberFlags.BypassesVerification)`), set its own banner, and edit its app's tags and install settings.
+- The components Discord released on December 17: overflow menus, collapsibles, color pickers in forms and thumbnail sizes. `alice.click(panel, "Archive")` presses an overflow menu's item by its label, and a form's color picker takes `"#5865F2"`. The kit refused a message that had them.
 
 ### May fail tests that passed
 

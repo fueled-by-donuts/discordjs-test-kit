@@ -8,6 +8,7 @@ import {
   type RESTAPIMessageReference,
 } from "discord-api-types/v10";
 import { copiesOf } from "./attachments.js";
+import { childrenOf } from "./component-tree.js";
 import { formError, idProblems, notInEnum } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { Permission } from "./payloads.js";
@@ -202,17 +203,11 @@ function snapshotOf(
 
 /** `components` with every one that sends an interaction disabled. */
 function disabled<T>(components: T[]): T[] {
-  type Node = {
-    custom_id?: string;
-    disabled?: boolean;
-    components?: Node[];
-    accessory?: Node;
-  };
+  type Node = { custom_id?: string; disabled?: boolean };
   const copy = structuredClone(components) as Node[];
   const walk = (c: Node) => {
     if (c.custom_id !== undefined) c.disabled = true;
-    c.components?.forEach(walk);
-    if (c.accessory) walk(c.accessory);
+    for (const { child } of childrenOf(c)) walk(child);
   };
   copy.forEach(walk);
   return copy as T[];

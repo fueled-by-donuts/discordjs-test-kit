@@ -24,6 +24,7 @@ import {
   type APIApplicationCommandOption,
   type RESTPostAPIApplicationCommandsJSONBody,
   type APIChannel,
+  type APICollapsibleComponent,
   type APIAutoPopulatedSelectMenuComponent,
   type APIButtonComponent,
   type APIComponentInLabel,
@@ -75,6 +76,13 @@ import {
   guildEntryPoint,
   tooManyCommands,
 } from "./command-rules.js";
+import {
+  childrenOf,
+  COLLAPSIBLE,
+  COLOR_PICKER,
+  MENU_ACTION_ITEM,
+  OVERFLOW_MENU,
+} from "./component-tree.js";
 import { emojiKey, reactionEmoji } from "./emojis.js";
 import { registerExpressionRoutes } from "./expressions.js";
 import { FORUM_FIELDS, forumFields } from "./forums.js";
@@ -2273,7 +2281,8 @@ export class DiscordMock {
 
   // A user finds a button by what it shows (its label, or its emoji when it has none) or by where
   // it is. A link button has no custom_id (docs.discord.food/resources/components#button-object):
-  // it opens a URL in the client and sends the bot nothing.
+  // it opens a URL in the client and sends the bot nothing. An overflow menu's item is pressed the same
+  // way, and sends its own custom_id and type (components/reference#menu-action-item).
   private userClicksButton(
     user: APIUser,
     message: APIMessage,
@@ -2299,7 +2308,7 @@ export class DiscordMock {
       user,
       channel,
       InteractionType.MessageComponent,
-      { custom_id: button.custom_id, component_type: ComponentType.Button },
+      { custom_id: button.custom_id, component_type: button.type },
       message,
     );
   }
@@ -4824,9 +4833,16 @@ export function readable(
       embed.footer?.text,
     ]),
     // Components V2 Text Displays carry a message's text in place of content.
-    ...componentsIn(message)
-      .filter((c) => c.type === ComponentType.TextDisplay)
-      .map((c) => c.content),
+    ...componentsIn(message).flatMap((c) =>
+      c.type === ComponentType.TextDisplay
+        ? [c.content]
+        : (c.type as number) === COLLAPSIBLE
+          ? (c as APICollapsibleComponent).items.flatMap((item) => [
+              item.label,
+              item.description,
+            ])
+          : [],
+    ),
     ...(message.message_snapshots ?? []).map((s) => readable(s.message)),
   ]
     .filter(Boolean)
@@ -4848,16 +4864,14 @@ export function shown(
   return text ? JSON.stringify(cut(clean(text), 40)) : "a message with no text";
 }
 
-/** Every component on `message`, nested ones included (rows, and Components V2 containers and accessories). */
+/** Every component on `message`, nested ones included, top to bottom. */
 export function componentsIn(
   message: Pick<APIMessage, "components">,
 ): APIMessageComponent[] {
   const found: APIMessageComponent[] = [];
   const walk = (component: APIMessageComponent) => {
     found.push(component);
-    if ("components" in component)
-      for (const child of component.components ?? []) walk(child);
-    if ("accessory" in component) walk(component.accessory);
+    for (const { child } of childrenOf(component)) walk(child);
   };
   for (const component of message.components ?? []) walk(component);
   return found;
@@ -4867,16 +4881,25 @@ export function componentsIn(
 export interface Position {
   row: number;
   column: number;
+  /** When an overflow menu (the "…" button) is there: the label of the item to click in it. */
+  item?: string | RegExp;
 }
+
+/** What a member can press: a button, or an item of an overflow menu, which looks like one once opened. */
+type Pressable = APIButtonComponent;
+
+const isPressable = (c: { type: number }): c is Pressable =>
+  c.type === ComponentType.Button || c.type === MENU_ACTION_ITEM;
+const isMenu = (c: { type: number } | undefined) => c?.type === OVERFLOW_MENU;
+const itemsOf = (menu: APIMessageComponent) =>
+  childrenOf(menu).map(({ child }) => child as Pressable);
 
 function buttonLabelled(
   user: APIUser,
   message: APIMessage,
   label: string | RegExp,
 ) {
-  const buttons = componentsIn(message).filter(
-    (c) => c.type === ComponentType.Button,
-  );
+  const buttons = componentsIn(message).filter(isPressable);
   const found = buttons.filter((b) => matches(buttonLabel(b), label));
   if (found.length !== 1)
     throw new Error(
@@ -4889,14 +4912,14 @@ function buttonLabelled(
 
 /**
  * The rows of buttons and menus a member sees, top to bottom. A select fills a row of its own. So does
- * the button beside a Components V2 section, whose text takes the rest of the line.
+ * the button or overflow menu beside a Components V2 section, whose text takes the rest of the line.
  */
 function rowsOn(message: APIMessage): APIMessageComponent[][] {
   return componentsIn(message).flatMap((c): APIMessageComponent[][] => {
     if (c.type === ComponentType.ActionRow) return [c.components];
     if (
       c.type === ComponentType.Section &&
-      c.accessory.type === ComponentType.Button
+      (c.accessory.type === ComponentType.Button || isMenu(c.accessory))
     )
       return [[c.accessory]];
     return [];
@@ -4905,21 +4928,45 @@ function rowsOn(message: APIMessage): APIMessageComponent[][] {
 
 function positionOf(message: APIMessage, button: APIMessageComponent) {
   const rows = rowsOn(message);
-  const row = rows.findIndex((r) => r.includes(button));
-  return `{ row: ${row + 1}, column: ${rows[row]!.indexOf(button) + 1} }`;
+  const holds = (c: APIMessageComponent) =>
+    c === button || (isMenu(c) && itemsOf(c).includes(button as Pressable));
+  const row = rows.findIndex((r) => r.some(holds));
+  const column = rows[row]!.findIndex(holds);
+  const item = isMenu(rows[row]![column])
+    ? `, item: ${JSON.stringify(buttonLabel(button as Pressable))}`
+    : "";
+  return `{ row: ${row + 1}, column: ${column + 1}${item} }`;
 }
 
 function buttonAt(
   user: APIUser,
   message: APIMessage,
-  { row, column }: Position,
-) {
+  { row, column, item }: Position,
+): Pressable {
   const rows = rowsOn(message);
   const button = rows[row - 1]?.[column - 1];
+  if (button && isMenu(button)) {
+    const items = itemsOf(button);
+    const offers = `The overflow menu there offers ${items.map(visibleLabel).join(", ")}`;
+    const at = `row ${row}, column ${column} of ${shown(message)}`;
+    if (item === undefined)
+      throw new Error(
+        `discordjs-test-kit: ${user.username} can't click ${at}: opening an overflow menu sends the bot nothing. Say which item to click, such as { row: ${row}, column: ${column}, item: ${JSON.stringify(buttonLabel(items[0]!))} }. ${offers}`,
+      );
+    const found = items.filter((i) => matches(buttonLabel(i), item));
+    if (found.length === 1) return found[0]!;
+    throw new Error(
+      `discordjs-test-kit: ${user.username} can't click ${quote(item)} at ${at}: it matches ${found.length} items. ${offers}`,
+    );
+  }
+  if (item !== undefined && button)
+    throw new Error(
+      `discordjs-test-kit: ${user.username} can't click ${quote(item)} at row ${row}, column ${column} of ${shown(message)}: there's no overflow menu there`,
+    );
   if (button?.type === ComponentType.Button) return button;
   const listed = rows.map(
     (shownRow, i) =>
-      `\n  row ${i + 1}: ${shownRow.map((c) => (c.type === ComponentType.Button ? visibleLabel(c) : "(a select menu)")).join(", ")}`,
+      `\n  row ${i + 1}: ${shownRow.map((c) => (isPressable(c) ? visibleLabel(c) : isMenu(c) ? "(an overflow menu)" : "(a select menu)")).join(", ")}`,
   );
   throw new Error(
     `discordjs-test-kit: ${user.username} can't click row ${row}, column ${column}: ${shown(message)} has no button there. ${rows.length ? `Counted from 1, it has:${listed.join("")}` : "It has no rows of buttons"}`,
@@ -5086,6 +5133,21 @@ function submittedField(
         throw wrong("files");
       count(files.length, input.min_values ?? 0, input.max_values ?? 10);
       return { values: world.upload(files) };
+    }
+    // components/reference#color-picker: `value` is the color as a number, or null when none is chosen.
+    // What a member types there, #5865F2, is discord.js's way to write a color too.
+    case COLOR_PICKER as ComponentType.ColorPicker: {
+      if (
+        given !== undefined &&
+        !(typeof given === "string" && /^#[\da-f]{6}$/i.test(given))
+      )
+        throw wrong('a color, such as "#5865F2"');
+      const value =
+        given === undefined
+          ? (input.default ?? null)
+          : Number.parseInt((given as string).slice(1), 16);
+      count(value === null ? 0 : 1);
+      return { value };
     }
     // The types list every component a label holds; a bot can still send a newer one.
     default:

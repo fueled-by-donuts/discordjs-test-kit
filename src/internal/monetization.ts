@@ -10,6 +10,7 @@ import {
   type APISubscription,
   type APIUser,
 } from "discord-api-types/v10";
+import { childrenOf } from "./component-tree.js";
 import { formError, limitProblems, type Problem } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import { respond, type RestHandler } from "./rest.js";
@@ -138,21 +139,8 @@ export function premiumProblems(
 ): Problem[] {
   if (!state.skus.size) return [];
   const found: Problem[] = [];
-  const look = (value: unknown, path: Problem["path"]) => {
-    if (Array.isArray(value))
-      return value.forEach((one, i) => look(one, [...path, i]));
-    if (!value || typeof value !== "object") return;
-    const {
-      style,
-      sku_id,
-      accessory,
-      components: inside,
-    } = value as {
-      style?: unknown;
-      sku_id?: unknown;
-      accessory?: unknown;
-      components?: unknown;
-    };
+  const look = (component: object, path: Problem["path"]) => {
+    const { style, sku_id } = component as Record<string, unknown>;
     if (
       Number(style) === ButtonStyle.Premium &&
       sku_id != null &&
@@ -163,10 +151,10 @@ export function premiumProblems(
         code: "BUTTON_COMPONENT_INVALID_SKU_UNAVAILABLE",
         message: "The SKU does not exist or is unpublished",
       });
-    look(inside, [...path, "components"]);
-    look(accessory, [...path, "accessory"]);
+    for (const { child, path: inside } of childrenOf(component))
+      look(child, [...path, ...inside]);
   };
-  look(components, ["components"]);
+  for (const { child, path } of childrenOf({ components })) look(child, path);
   return found;
 }
 

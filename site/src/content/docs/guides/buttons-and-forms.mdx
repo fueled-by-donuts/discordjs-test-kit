@@ -35,6 +35,10 @@ On a game's board, every button can look the same. Say where yours is instead, c
 
 Select menus count as a row, and so does a button beside a section's text. If you miss, the error lists what's in each row.
 
+### Items in an overflow menu
+
+Click an item of a "…" menu by its label, like a button: `alice.click(panel, "Archive")`. When several menus have an item with that label, say which menu: `alice.click(panel, { row: 1, column: 2, item: "Archive" })`.
+
 ## Pick from a menu
 
 Pick an option by its label, or pass a list of labels if the menu allows several.
@@ -55,7 +59,7 @@ When a message has several menus, your pick goes to the one that offers it.
 
 ## Fill in a form
 
-When a button opens a form (a modal), pass what the member types in each field. You get back the bot's answer to the form.
+When a button opens a form (a modal), pass what the member types in each field. A color picker takes a color such as `"#5865F2"`. You get back the bot's answer to the form.
 
 <Sample
   name="guide-buttons-and-forms"

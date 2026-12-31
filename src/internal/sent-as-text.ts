@@ -39,6 +39,7 @@ const BOOLEANS = new Set([
   "unique",
   // Inferred, not checked:
   "autocomplete",
+  "expanded",
   "invitable",
 ]);
 

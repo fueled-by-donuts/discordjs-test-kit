@@ -151,7 +151,7 @@ export type Message<G extends string = string> = APIMessage & {
 /**
  * What the member enters in the form (modal) the bot opens, by each field's label: text for a text
  * input; an option's label (or several) for a select, radio group or checkbox group; true or
- * false for a checkbox; members, roles or channels for those selects; a file (or several) for a
+ * false for a checkbox; a color as `"#5865F2"` for a color picker; members, roles or channels for those selects; a file (or several) for a
  * file upload. Pass it as the last argument of the action that opens the form; the action then
  * resolves with the bot's answer to the submitted form.
  * @example await alice.click(panel, "Report", { Reason: "spam", Who: bob, Severity: "High" });
@@ -266,6 +266,8 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
    * Presses the button labelled `button` on `message` (or showing that emoji, when it has no label).
    * When several look the same, as on a game's board, say where it is: `{ row, column }`, counted
    * from 1. A select menu takes a row too, and so does the button beside a Components V2 section.
+   * An item of an overflow menu is pressed by its label too, without opening the menu first, or as
+   * `{ row, column, item: "Archive" }` when several menus have one.
    * Resolves with the message visible afterwards: the same one when the bot updates it in place.
    * @example
    * ```ts

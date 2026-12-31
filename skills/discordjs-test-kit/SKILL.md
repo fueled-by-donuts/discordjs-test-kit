@@ -64,6 +64,7 @@ it("should record the result when the winner reports", async () => {
 | check autocomplete suggestions                   | `const choices = await alice.typeInOption(channel, "docs", "query", "Promise.al")`                                                                  |
 | press a button                                   | `await alice.click(message, "Join Ladder")` (its label, or its emoji)                                                                               |
 | press a button that looks like the others        | `await alice.click(board, { row: 2, column: 3 })`, counted from 1                                                                                   |
+| press an item of an overflow menu ("…")          | `await alice.click(panel, "Archive")`: by its label, like a button. `{ row: 1, column: 2, item: "Archive" }` when several menus have one            |
 | fill the form (modal) the bot opens              | `await alice.click(panel, "Report", { Reason: "spam" })`: the form as the last argument, by field label                                             |
 | reach the thread the bot started from a post     | `const thread = await discord.waitForThreadFrom(post)`, whatever the bot named it                                                                   |
 | reach a thread the bot started                   | `const thread = await discord.waitForThread(channel, "ticket-alice")`, then `discord.waitForMessage(thread, …)` or `alice.post(thread, …)`          |

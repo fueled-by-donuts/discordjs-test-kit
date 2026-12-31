@@ -1,0 +1,280 @@
+{
+  "menu": [],
+  "bare": [],
+  "accessory": [],
+  "texts": [],
+  "grouplabel": [],
+  "4b+m": [],
+  "5b+m": [
+    "components.0.components BASE_TYPE_BAD_LENGTH: Must be between 1 and 5 in length."
+  ],
+  "5m": [],
+  "m+select": [
+    "components.0.components.1 COMPONENT_LAYOUT_WIDTH_EXCEEDED: The specified component exceeds the maximum width"
+  ],
+  "select+m": [
+    "components.0.components.1 COMPONENT_LAYOUT_WIDTH_EXCEEDED: The specified component exceeds the maximum width"
+  ],
+  "noflag": [
+    "components.0.components.1 UNION_TYPE_CHOICES: Value of field \"type\" must be one of (2, 3, 5, 6, 7, 8)."
+  ],
+  "noflag accessory-free only m": [
+    "components.0.components.0 UNION_TYPE_CHOICES: Value of field \"type\" must be one of (2, 3, 5, 6, 7, 8)."
+  ],
+  "top m": [
+    "components.0 UNION_TYPE_CHOICES: Value of field \"type\" must be one of (1, 9, 10, 12, 13, 14, 17, 24, 29)."
+  ],
+  "item in row": [
+    "components.0.components.0 UNION_TYPE_CHOICES: Value of field \"type\" must be one of (2, 3, 5, 6, 7, 8, 25)."
+  ],
+  "item accessory": [
+    "components.0.accessory UNION_TYPE_CHOICES: Value of field \"type\" must be one of (2, 11, 25)."
+  ],
+  "groups missing": [
+    "components.0.components.0.groups BASE_TYPE_REQUIRED: This field is required"
+  ],
+  "groups null": [
+    "components.0.components.0.groups BASE_TYPE_REQUIRED: This field is required"
+  ],
+  "groups []": [
+    "components.0.components.0.groups BASE_TYPE_BAD_LENGTH: Must be between 1 and 8 in length."
+  ],
+  "groups str": [
+    "components.0.components.0.groups LIST_TYPE_CONVERT: Only iterables may be used in a ListType"
+  ],
+  "group str": [
+    "components.0.components.0.groups.0 MODEL_TYPE_CONVERT: Expected an object/dictionary."
+  ],
+  "8 groups": [],
+  "9 groups": [
+    "components.0.components.0.groups BASE_TYPE_BAD_LENGTH: Must be between 1 and 8 in length."
+  ],
+  "9 items 2 groups": [
+    "components.0.components.0.groups COMPONENT_MAX_TOTAL_COMPONENTS_EXCEEDED: Total number of components cannot exceed 8"
+  ],
+  "group comps missing": [
+    "components.0.components.0.groups.0.components BASE_TYPE_REQUIRED: This field is required"
+  ],
+  "group comps []": [
+    "components.0.components.0.groups.0.components BASE_TYPE_BAD_LENGTH: Must be between 1 and 8 in length."
+  ],
+  "group 9": [
+    "components.0.components.0.groups.0.components BASE_TYPE_BAD_LENGTH: Must be between 1 and 8 in length."
+  ],
+  "group label 0": [
+    "components.0.components.0.groups.0.label BASE_TYPE_BAD_LENGTH: Must be between 1 and 80 in length."
+  ],
+  "group label 1": [
+    "components.0.components.0.groups.0.label BASE_TYPE_BAD_LENGTH: Must be between 1 and 80 in length."
+  ],
+  "group label 80": [],
+  "group label 81": [
+    "components.0.components.0.groups.0.label BASE_TYPE_BAD_LENGTH: Must be between 1 and 80 in length."
+  ],
+  "group label null": [],
+  "group label 5": [],
+  "item type missing": [
+    "components.0.components.0.groups.0.components.0 TAG_FIELD_MISSING: Field \"type\" is required to determine the model type."
+  ],
+  "item type button": [
+    "components.0.components.0.groups.0.components.0 UNION_TYPE_CHOICES: Value of field \"type\" must be one of (26,)."
+  ],
+  "item label missing": [
+    "components.0.components.0.groups.0.components.0.label BASE_TYPE_REQUIRED: This field is required"
+  ],
+  "item label ''": [
+    "components.0.components.0.groups.0.components.0.label BASE_TYPE_BAD_LENGTH: Must be between 1 and 80 in length."
+  ],
+  "item label ' '": [
+    "components.0.components.0.groups.0.components.0.label BASE_TYPE_BAD_LENGTH: Must be between 1 and 80 in length."
+  ],
+  "item label 80": [],
+  "item label 81": [
+    "components.0.components.0.groups.0.components.0.label BASE_TYPE_BAD_LENGTH: Must be between 1 and 80 in length."
+  ],
+  "item label null": [
+    "components.0.components.0.groups.0.components.0.label BASE_TYPE_REQUIRED: This field is required"
+  ],
+  "item label null emoji": [
+    "components.0.components.0.groups.0.components.0.label BASE_TYPE_REQUIRED: This field is required"
+  ],
+  "item desc ''": [
+    "components.0.components.0.groups.0.components.0.description BASE_TYPE_BAD_LENGTH: Must be between 1 and 100 in length."
+  ],
+  "item desc ' '": [
+    "components.0.components.0.groups.0.components.0.description BASE_TYPE_BAD_LENGTH: Must be between 1 and 100 in length."
+  ],
+  "item desc 100": [],
+  "item desc 101": [
+    "components.0.components.0.groups.0.components.0.description BASE_TYPE_BAD_LENGTH: Must be between 1 and 100 in length."
+  ],
+  "item desc null": [],
+  "item cid null": [
+    "components.0.components.0.groups.0.components.0.custom_id COMPONENT_CUSTOM_ID_REQUIRED: A custom id is required"
+  ],
+  "item cid ''": [
+    "components.0.components.0.groups.0.components.0.custom_id BASE_TYPE_BAD_LENGTH: Must be between 1 and 100 in length."
+  ],
+  "item cid 101": [
+    "components.0.components.0.groups.0.components.0.custom_id BASE_TYPE_BAD_LENGTH: Must be between 1 and 100 in length."
+  ],
+  "item cid+url": [
+    "components.0.components.0.groups.0.components.0.custom_id COMPONENT_CUSTOM_ID_URL_MUTUALLY_EXCLUSIVE: A custom id and url cannot both be specified",
+    "components.0.components.0.groups.0.components.0.url COMPONENT_CUSTOM_ID_URL_MUTUALLY_EXCLUSIVE: A custom id and url cannot both be specified"
+  ],
+  "item cid+url style1": [
+    "components.0.components.0.groups.0.components.0.custom_id COMPONENT_CUSTOM_ID_URL_MUTUALLY_EXCLUSIVE: A custom id and url cannot both be specified",
+    "components.0.components.0.groups.0.components.0.url COMPONENT_CUSTOM_ID_URL_MUTUALLY_EXCLUSIVE: A custom id and url cannot both be specified"
+  ],
+  "item url no cid": [
+    "components.0.components.0.groups.0.components.0.custom_id COMPONENT_CUSTOM_ID_REQUIRED: A custom id is required"
+  ],
+  "item link no url": [
+    "components.0.components.0.groups.0.components.0.url COMPONENT_URL_REQUIRED: A url is required"
+  ],
+  "item link nothing": [
+    "components.0.components.0.groups.0.components.0.url COMPONENT_URL_REQUIRED: A url is required"
+  ],
+  "item link both": [
+    "components.0.components.0.groups.0.components.0.custom_id COMPONENT_CUSTOM_ID_URL_MUTUALLY_EXCLUSIVE: A custom id and url cannot both be specified",
+    "components.0.components.0.groups.0.components.0.url COMPONENT_CUSTOM_ID_URL_MUTUALLY_EXCLUSIVE: A custom id and url cannot both be specified"
+  ],
+  "item link url ''": [
+    "components.0.components.0.groups.0.components.0.url COMPONENT_URL_REQUIRED: A url is required"
+  ],
+  "item link bad url": [
+    "components.0.components.0.groups.0.components.0.url URL_TYPE_INVALID_SCHEME: Scheme \"nope\" is not supported. Scheme must be one of ('http', 'https', 'discord').",
+    "components.0.components.0.groups.0.components.0.url URL_TYPE_INVALID_URL: Not a well formed URL."
+  ],
+  "item link discord://": [],
+  "item link ftp": [
+    "components.0.components.0.groups.0.components.0.url URL_TYPE_INVALID_SCHEME: Scheme \"ftp\" is not supported. Scheme must be one of ('http', 'https', 'discord')."
+  ],
+  "item link 513": [
+    "components.0.components.0.groups.0.components.0.url BASE_TYPE_MAX_LENGTH: Must be 512 or fewer in length."
+  ],
+  "item style 0": [
+    "components.0.components.0.groups.0.components.0.style ENUM_TYPE_COERCE: Value \"0\" is not a valid enum value."
+  ],
+  "item style 4": [
+    "components.0.components.0.groups.0.components.0.style ENUM_TYPE_COERCE: Value \"4\" is not a valid enum value."
+  ],
+  "item style x": [
+    "components.0.components.0.groups.0.components.0.style NUMBER_TYPE_COERCE: Value \"x\" is not int32."
+  ],
+  "item style null": [],
+  "item emoji bad": [
+    "components.0.components.0.groups.0.components.0.emoji.name COMPONENT_INVALID_EMOJI: Invalid emoji"
+  ],
+  "item emoji {}": [
+    "components.0.components.0.groups.0.components.0.emoji.name COMPONENT_INVALID_EMOJI: Invalid emoji"
+  ],
+  "item emoji str": [
+    "components.0.components.0.groups.0.components.0.emoji MODEL_TYPE_CONVERT: Expected an object/dictionary."
+  ],
+  "item emoji null": [],
+  "item disabled x": [
+    "components.0.components.0.groups.0.components.0.disabled BOOLEAN_TYPE_CONVERT: Must be either true or false."
+  ],
+  "item id -1": [
+    "components.0.components.0.groups.0.components.0.id NUMBER_TYPE_MIN: int32 value should be greater than or equal to 0."
+  ],
+  "item sku": [],
+  "dup cid": [
+    "components.0.components.1.groups.0.components.0.custom_id COMPONENT_CUSTOM_ID_DUPLICATED: Component custom id cannot be duplicated"
+  ],
+  "dup id": [
+    "components.0.components.1.groups.0.components.0.id COMPONENT_ID_DUPLICATED: Component id cannot be duplicated"
+  ],
+  "total 40": [],
+  "total 41": [
+    "components COMPONENT_MAX_TOTAL_COMPONENTS_EXCEEDED: Total number of components cannot exceed 40"
+  ],
+  "col": [],
+  "col in container": [],
+  "col noflag": [
+    "components.0 UNION_TYPE_CHOICES: Value of field \"type\" must be one of (1,)."
+  ],
+  "col in col": [
+    "components.0.items.0.components.0 UNION_TYPE_CHOICES: Value of field \"type\" must be one of (1, 9, 10, 12, 13, 14, 29)."
+  ],
+  "container in col": [
+    "components.0.items.0.components.0 UNION_TYPE_CHOICES: Value of field \"type\" must be one of (1, 9, 10, 12, 13, 14, 29)."
+  ],
+  "items missing": [
+    "components.0.items BASE_TYPE_REQUIRED: This field is required"
+  ],
+  "items []": [
+    "components.0.items BASE_TYPE_BAD_LENGTH: Must be between 1 and 10 in length."
+  ],
+  "items 10": [],
+  "items 11": [
+    "components.0.items BASE_TYPE_BAD_LENGTH: Must be between 1 and 10 in length."
+  ],
+  "item str": [
+    "components.0.items.0 MODEL_TYPE_CONVERT: Expected an object/dictionary."
+  ],
+  "citem label missing": [
+    "components.0.items.0.label BASE_TYPE_REQUIRED: This field is required"
+  ],
+  "citem label ''": [
+    "components.0.items.0.label BASE_TYPE_BAD_LENGTH: Must be between 1 and 100 in length."
+  ],
+  "citem label ' '": [
+    "components.0.items.0.label BASE_TYPE_BAD_LENGTH: Must be between 1 and 100 in length."
+  ],
+  "citem label 100": [],
+  "citem label 101": [
+    "components.0.items.0.label BASE_TYPE_BAD_LENGTH: Must be between 1 and 100 in length."
+  ],
+  "citem desc ''": [
+    "components.0.items.0.description BASE_TYPE_BAD_LENGTH: Must be between 1 and 100 in length."
+  ],
+  "citem desc 101": [
+    "components.0.items.0.description BASE_TYPE_BAD_LENGTH: Must be between 1 and 100 in length."
+  ],
+  "citem desc null": [],
+  "citem expanded x": [
+    "components.0.items.0.expanded BOOLEAN_TYPE_CONVERT: Must be either true or false."
+  ],
+  "citem expanded null": [],
+  "citem comps missing": [
+    "components.0.items.0.components BASE_TYPE_REQUIRED: This field is required"
+  ],
+  "citem comps []": [
+    "components.0.items.0.components BASE_TYPE_BAD_LENGTH: Must be between 1 and 40 in length."
+  ],
+  "citem comps 39": [],
+  "citem comps 40": [
+    "components COMPONENT_MAX_TOTAL_COMPONENTS_EXCEEDED: Total number of components cannot exceed 40"
+  ],
+  "citem comps 41": [
+    "components.0.items.0.components BASE_TYPE_BAD_LENGTH: Must be between 1 and 40 in length."
+  ],
+  "citem text 4001": [
+    "components COMPONENT_DISPLAYABLE_TEXT_SIZE_EXCEEDED: Components displayable text size exceeds maximum size of 4000"
+  ],
+  "citem id": [],
+  "col labels+4000": [],
+  "menu labels+4000": [],
+  "th none": [],
+  "th 4": [],
+  "th 5": [
+    "components.0.accessory.size ENUM_TYPE_COERCE: Value \"5\" is not a valid enum value."
+  ],
+  "th -1": [
+    "components.0.accessory.size ENUM_TYPE_COERCE: Value \"-1\" is not a valid enum value."
+  ],
+  "th \"1\"": [],
+  "th \"x\"": [
+    "components.0.accessory.size NUMBER_TYPE_COERCE: Value \"x\" is not int32."
+  ],
+  "th null": [],
+  "th 1.5": [],
+  "types": [
+    "components.0 UNION_TYPE_CHOICES: Value of field \"type\" must be one of (1, 9, 10, 12, 13, 14, 17, 24, 29)."
+  ],
+  "color in row": [
+    "components.0.components.0 UNION_TYPE_CHOICES: Value of field \"type\" must be one of (2, 3, 5, 6, 7, 8, 25)."
+  ]
+}

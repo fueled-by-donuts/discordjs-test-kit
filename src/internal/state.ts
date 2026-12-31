@@ -45,6 +45,7 @@ import {
   type MessageParts,
 } from "./attachments.js";
 import { channelName } from "./channel-names.js";
+import { childrenOf } from "./component-tree.js";
 import { emojiKey } from "./emojis.js";
 import type {
   EntitlementRecord,
@@ -1257,13 +1258,12 @@ function commandKey(body: { name?: string; type?: number }) {
  * guild numbered them depth first from 1, accessories after children (2026-12-29).
  */
 function withIds<T>(components: T[]): T[] {
-  type Node = { id?: number; components?: Node[]; accessory?: Node };
+  type Node = { id?: number };
   const copy = structuredClone(components) as Node[];
   const all: Node[] = [];
   const walk = (c: Node) => {
     all.push(c);
-    c.components?.forEach(walk);
-    if (c.accessory) walk(c.accessory);
+    for (const { child } of childrenOf(c)) walk(child);
   };
   copy.forEach(walk);
   const used = new Set(all.map((c) => c.id).filter(Boolean));

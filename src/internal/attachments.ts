@@ -8,6 +8,7 @@ import {
   type APIMessage,
   type ComponentType,
 } from "discord-api-types/v10";
+import { childrenOf } from "./component-tree.js";
 import { snowflake } from "./snowflake.js";
 
 // The files on a message. Discord's docs (resources/message#attachment-object, reference#uploading-files)
@@ -261,8 +262,6 @@ type Component = {
   media?: Media;
   items?: { media?: Media; description?: string; spoiler?: boolean }[];
   spoiler?: boolean;
-  components?: Component[];
-  accessory?: Component;
 };
 
 /**
@@ -288,8 +287,9 @@ export function mediaIn(
           ? [{ url: m.url, path: [...where, "url"], type: c.type }]
           : [],
       ),
-      ...mediaIn(c.components ?? [], [...at, "components"]),
-      ...(c.accessory ? on(c.accessory, [...at, "accessory"]) : []),
+      ...childrenOf(c).flatMap(({ child, path: inside }) =>
+        on(child, [...at, ...inside]),
+      ),
     ];
   };
   return (components as Component[]).flatMap((c, i) => on(c, [...path, i]));
@@ -323,8 +323,7 @@ export function componentsWithFiles<T>(
           description: item.description ?? null,
           spoiler: item.spoiler ?? false,
         });
-    c.components?.forEach(walk);
-    if (c.accessory) walk(c.accessory);
+    for (const { child } of childrenOf(c)) walk(child);
   };
   const shown = structuredClone(components);
   (shown as Component[]).forEach(walk);

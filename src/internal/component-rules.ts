@@ -3,6 +3,12 @@ import {
   ComponentType,
   SelectMenuDefaultValueType,
 } from "discord-api-types/v10";
+import {
+  childrenOf,
+  COLLAPSIBLE,
+  MENU_ACTION_ITEM,
+  OVERFLOW_MENU,
+} from "./component-tree.js";
 import { isUnicodeEmoji } from "./emojis.js";
 import {
   badLength,
@@ -24,6 +30,7 @@ import { urlProblem, WEB } from "./urls.js";
 // What Discord refuses in a message's components: components/reference, answered field by field by
 // the test guild on 2026-12-29. Discord checks each field's shape first (`componentShape`), then how the
 // components fit together (`meaning`), and names the second kind only when the first finds nothing.
+// Collapsibles, overflow menus and thumbnail sizes were answered on 2026-12-31.
 
 type Path = Problem["path"];
 
@@ -34,7 +41,7 @@ const ROW = [
   ComponentType.RoleSelect,
   ComponentType.MentionableSelect,
   ComponentType.ChannelSelect,
-  25,
+  OVERFLOW_MENU,
 ];
 const TOP = [
   ComponentType.ActionRow,
@@ -44,11 +51,21 @@ const TOP = [
   ComponentType.File,
   ComponentType.Separator,
   ComponentType.Container,
-  24,
+  COLLAPSIBLE,
   29,
 ];
 const IN_CONTAINER = TOP.filter((type) => type !== ComponentType.Container);
-const ACCESSORY = [ComponentType.Button, ComponentType.Thumbnail, 25];
+const IN_COLLAPSIBLE = IN_CONTAINER.filter((type) => type !== COLLAPSIBLE);
+const ACCESSORY = [
+  ComponentType.Button,
+  ComponentType.Thumbnail,
+  OVERFLOW_MENU,
+];
+/** components/reference#menu-action-item-menu-action-item-styles */
+const MENU_ITEM_STYLES = [1, 2, 3];
+const MENU_ITEM_LINK = 3;
+/** components/reference#thumbnail-thumbnail-sizes */
+const THUMBNAIL_SIZES = [0, 1, 2, 3, 4];
 
 const customId = (path: Path, value: unknown): Problem[] =>
   // The one text Discord keeps the spaces of, so one of spaces alone is taken.
@@ -80,23 +97,49 @@ function allowed(
   return false;
 }
 
-function buttonShape(path: Path, button: Fields): Problem[] {
-  const { style, label, url } = button;
+/** A number that names one of `values`. */
+const enumShape = (path: Path, value: unknown, values: number[]): Problem[] =>
+  typeof value !== "number" && !/^-?\d+$/.test(String(value))
+    ? [
+        {
+          path,
+          code: "NUMBER_TYPE_COERCE",
+          message: `Value "${value}" is not int32.`,
+        },
+      ]
+    : values.includes(Math.trunc(Number(value)))
+      ? []
+      : [notInEnum(path, value)];
+
+const BUTTON_STYLES = Object.values(ButtonStyle).filter(
+  (style) => typeof style === "number",
+);
+
+const buttonShape = (path: Path, button: Fields): Problem[] => [
+  ...(button.style == null
+    ? [{ path: [...path, "style"], ...REQUIRED }]
+    : enumShape([...path, "style"], button.style, BUTTON_STYLES)),
+  ...tooLong([...path, "label"], button.label, 80),
+  ...pressedShape(path, button),
+];
+
+const menuItemShape = (path: Path, item: Fields): Problem[] => [
+  ...(item.style == null
+    ? []
+    : enumShape([...path, "style"], item.style, MENU_ITEM_STYLES)),
+  ...(item.label == null
+    ? [{ path: [...path, "label"], ...REQUIRED }]
+    : badLength([...path, "label"], item.label, 1, 80)),
+  ...(item.description == null
+    ? []
+    : badLength([...path, "description"], item.description, 1, 100)),
+  ...pressedShape(path, item),
+];
+
+/** What a button and an overflow menu's item have in common. */
+function pressedShape(path: Path, button: Fields): Problem[] {
+  const { url } = button;
   return [
-    ...(style == null
-      ? [{ path: [...path, "style"], ...REQUIRED }]
-      : /\D/.test(String(style))
-        ? [
-            {
-              path: [...path, "style"],
-              code: "NUMBER_TYPE_COERCE",
-              message: `Value "${style}" is not int32.`,
-            },
-          ]
-        : ButtonStyle[Number(style)]
-          ? []
-          : [notInEnum([...path, "style"], style)]),
-    ...tooLong([...path, "label"], label, 80),
     ...customId(path, button.custom_id),
     ...(url ? tooLong([...path, "url"], url, 512) : []),
     ...(url ? urlProblem([...path, "url"], url, [...WEB, "discord"]) : []),
@@ -195,17 +238,34 @@ function shape(path: Path, component: Fields): Problem[] {
     2 ** 31 - 1,
     "int32",
   );
-  const at = [...path, "components"];
-  const children = (types: number[], max: number) => {
-    if (component.components == null) {
+  const children = (
+    types: number[],
+    max: number,
+    holder = component,
+    holderAt = path,
+  ) => {
+    const at = [...holderAt, "components"];
+    if (holder.components == null) {
       problems.push({ path: at, ...REQUIRED });
       return;
     }
-    const list = listOf(at, component.components, problems, { min: 1, max });
+    const list = listOf(at, holder.components, problems, { min: 1, max });
     list.forEach((child, i) => {
       if (allowed([...at, i], child, types, problems))
         problems.push(...shape([...at, i], child));
     });
+  };
+  /** A collapsible's items, or an overflow menu's groups. */
+  const holders = (
+    field: string,
+    max: number,
+    check: (holder: Fields, at: Path) => void,
+  ) => {
+    const at = [...path, field];
+    if (component[field] == null) problems.push({ path: at, ...REQUIRED });
+    listOf(at, component[field], problems, { min: 1, max }).forEach(
+      (holder, i) => check(holder, [...at, i]),
+    );
   };
   switch (component.type) {
     case ComponentType.ActionRow:
@@ -240,6 +300,9 @@ function shape(path: Path, component: Fields): Problem[] {
         ...problems,
         ...mediaShape([...path, "media"], component.media),
         ...described(path, component),
+        ...(component.size == null
+          ? []
+          : enumShape([...path, "size"], component.size, THUMBNAIL_SIZES)),
       ];
     case ComponentType.MediaGallery: {
       const itemsAt = [...path, "items"];
@@ -257,6 +320,33 @@ function shape(path: Path, component: Fields): Problem[] {
       );
       break;
     }
+    case COLLAPSIBLE:
+      holders("items", 10, (item, itemAt) => {
+        if (item.label == null)
+          problems.push({ path: [...itemAt, "label"], ...REQUIRED });
+        else
+          problems.push(...badLength([...itemAt, "label"], item.label, 1, 100));
+        if (item.description != null)
+          problems.push(
+            ...badLength([...itemAt, "description"], item.description, 1, 100),
+          );
+        problems.push(
+          ...booleanProblems([...itemAt, "expanded"], item.expanded),
+        );
+        children(IN_COLLAPSIBLE, 40, item, itemAt);
+      });
+      break;
+    case OVERFLOW_MENU:
+      holders("groups", 8, (group, groupAt) => {
+        if (group.label != null)
+          problems.push(
+            ...badLength([...groupAt, "label"], group.label, 1, 80),
+          );
+        children([MENU_ACTION_ITEM], 8, group, groupAt);
+      });
+      break;
+    case MENU_ACTION_ITEM:
+      return [...problems, ...menuItemShape(path, component)];
     case ComponentType.Separator:
       if (component.spacing != null && ![1, 2].includes(+component.spacing))
         problems.push(notInEnum([...path, "spacing"], component.spacing));
@@ -297,10 +387,9 @@ const emojiProblems = (path: Path, emoji: unknown): Problem[] =>
       : [];
 
 function buttonMeaning(path: Path, button: Fields): Problem[] {
-  const { label, emoji, url, custom_id: id } = button;
+  const { label, emoji } = button;
   // Discord reads the text "5" as 5 (test guild, 2026-12-30).
   const style = Number(button.style);
-  const problems = emojiProblems(path, emoji);
   // Whether its SKU exists is premiumProblems' to say, in monetization.ts.
   if (style === ButtonStyle.Premium) {
     if (button.sku_id == null)
@@ -322,6 +411,21 @@ function buttonMeaning(path: Path, button: Fields): Problem[] {
           },
         ];
   }
+  return [
+    ...pressedMeaning(path, button, style === ButtonStyle.Link),
+    ...(isBlank(label) && !emoji
+      ? [{ path: [...path, "label"], ...REQUIRED }]
+      : []),
+  ];
+}
+
+/** A button and an overflow menu's item send a `custom_id` or, when `isLink`, open a `url`. */
+function pressedMeaning(
+  path: Path,
+  { emoji, url, custom_id: id }: Fields,
+  isLink: boolean,
+): Problem[] {
+  const problems = emojiProblems(path, emoji);
   if (url && id != null)
     for (const field of ["custom_id", "url"])
       problems.push({
@@ -329,7 +433,7 @@ function buttonMeaning(path: Path, button: Fields): Problem[] {
         code: "COMPONENT_CUSTOM_ID_URL_MUTUALLY_EXCLUSIVE",
         message: "A custom id and url cannot both be specified",
       });
-  else if (style === ButtonStyle.Link) {
+  else if (isLink) {
     if (!url)
       problems.push({
         path: [...path, "url"],
@@ -342,8 +446,6 @@ function buttonMeaning(path: Path, button: Fields): Problem[] {
       code: "COMPONENT_CUSTOM_ID_REQUIRED",
       message: "A custom id is required",
     });
-  if (isBlank(label) && !emoji)
-    problems.push({ path: [...path, "label"], ...REQUIRED });
   return problems;
 }
 
@@ -412,9 +514,17 @@ function fit(components: Fields[]): Problem[] {
     }
     if (component.type === ComponentType.Button)
       problems.push(...buttonMeaning(path, component));
+    else if (component.type === MENU_ACTION_ITEM)
+      problems.push(
+        ...pressedMeaning(
+          path,
+          component,
+          Number(component.style) === MENU_ITEM_LINK,
+        ),
+      );
     else if (
       ROW.includes(component.type as number) &&
-      component.type !== 25 // Not one the kit knows.
+      component.type !== OVERFLOW_MENU
     )
       problems.push(...selectMeaning(path, component));
     if (component.custom_id != null) {
@@ -429,12 +539,19 @@ function fit(components: Fields[]): Problem[] {
     }
     if (component.type === ComponentType.TextDisplay)
       text += lengthOf(component.content);
-    const children = (component.components ?? []) as Fields[];
+    const children = childrenOf(component);
+    if (component.type === OVERFLOW_MENU && children.length > 8)
+      problems.push({
+        path: [...path, "groups"],
+        code: "COMPONENT_MAX_TOTAL_COMPONENTS_EXCEEDED",
+        message: "Total number of components cannot exceed 8",
+      });
     if (component.type === ComponentType.ActionRow) {
-      // A button takes a fifth of the row, a select all of it.
+      // A button or an overflow menu takes a fifth of the row, a select all of it.
       let width = 0;
-      children.forEach(({ type }, i) => {
-        width += type === ComponentType.Button ? 1 : 5;
+      children.forEach(({ child: { type } }, i) => {
+        width +=
+          type === ComponentType.Button || type === OVERFLOW_MENU ? 1 : 5;
         if (width > 5)
           problems.push({
             path: [...path, "components", i],
@@ -443,9 +560,8 @@ function fit(components: Fields[]): Problem[] {
           });
       });
     }
-    children.forEach((child, i) => visit(child, [...path, "components", i]));
-    if (isObject(component.accessory))
-      visit(component.accessory, [...path, "accessory"]);
+    for (const { child, path: inside } of children)
+      visit(child, [...path, ...inside]);
   };
   components.forEach((component, i) => visit(component, ["components", i]));
   if (text > 4000)
@@ -492,17 +608,41 @@ export function componentMeaning(components: unknown, v2: boolean): Problem[] {
         [ComponentType.ActionRow],
         problems,
       );
+      childrenOf(component).forEach(({ child, path }) => {
+        if (child.type === OVERFLOW_MENU)
+          allowed(
+            ["components", i, ...path],
+            child,
+            ROW.filter((type) => type !== OVERFLOW_MENU),
+            problems,
+          );
+      });
     });
   return problems.length ? problems : fit(list);
 }
 
 /**
  * `components` as Discord keeps them: a number as its text, no spaces around one but a custom id, and
- * a button's style as a number.
+ * a button's style as a number. A menu item without a style and a collapsible's item get Discord's own.
  */
 export function componentTexts<T>(components: T): T {
   if (Array.isArray(components)) return components.map(componentTexts) as T;
   if (!isObject(components)) return components;
+  if (components.type === MENU_ACTION_ITEM && components.style == null)
+    return componentTexts({ ...components, style: 1 });
+  if (components.type === COLLAPSIBLE && Array.isArray(components.items))
+    return {
+      ...components,
+      items: componentTexts(components.items).map((item) =>
+        isObject(item)
+          ? {
+              ...item,
+              description: item.description ?? null,
+              expanded: item.expanded ?? false,
+            }
+          : item,
+      ),
+    } as T;
   const isText = (value: unknown) =>
     typeof value === "string" || typeof value === "number";
   return Object.fromEntries(
@@ -517,14 +657,11 @@ export function componentTexts<T>(components: T): T {
   ) as T;
 }
 const TEXTS = ["label", "value", "placeholder", "description", "content"];
-const NESTING = ["components", "accessory", "options", "items"];
+const NESTING = ["components", "accessory", "options", "items", "groups"];
 
 const sizeOf = (components: Fields[]): number =>
   components.reduce(
-    (n, { components: children, accessory }) =>
-      n +
-      1 +
-      sizeOf((children ?? []) as Fields[]) +
-      (isObject(accessory) ? sizeOf([accessory]) : 0),
+    (n, component) =>
+      n + 1 + sizeOf(childrenOf(component).map(({ child }) => child)),
     0,
   );

@@ -72,6 +72,7 @@ Checked nightly, except for what members do.
 
 - Members press a button and pick an option by its label. It fails when no label matches, when several do, when the component is disabled, or when the button is a link.
 - Members can also press a button by its row and column, counted from 1. A select menu takes a row too, and so does the button beside a section's text.
+- An overflow menu's items are pressed by their label, without opening the menu first. It takes 1 to 8 items, only in a Components V2 message, and a row holds 5 menus, or buttons and menus.
 - Only the member who ran the command can use the components of an ephemeral message.
 - Nobody can use a message that was deleted: the action throws.
 - User, role, mentionable and channel selects take members of the server, roles, and channels the member can view that fit the select's `channel_types`. What the picker offers is inferred.

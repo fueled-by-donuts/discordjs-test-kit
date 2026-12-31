@@ -6,6 +6,7 @@ import {
   type APIMessage,
   type APIUser,
 } from "discord-api-types/v10";
+import { childrenOf } from "./component-tree.js";
 import { computePermissions, Permission } from "./payloads.js";
 import type { DiscordState } from "./state.js";
 
@@ -101,18 +102,12 @@ export function pingsOf(
   };
 }
 
-type Component = {
-  type: number;
-  content?: string;
-  components?: Component[];
-  accessory?: Component;
-};
+type Component = { type: number; content?: string };
 
 /** The text of each Components V2 Text Display, nested ones included: it pings as content does. */
 export function textDisplaysIn(components: unknown[]): string[] {
   return (components as Component[]).flatMap((c) => [
     ...(c.type === ComponentType.TextDisplay ? [c.content ?? ""] : []),
-    ...textDisplaysIn(c.components ?? []),
-    ...textDisplaysIn(c.accessory ? [c.accessory] : []),
+    ...textDisplaysIn(childrenOf(c).map(({ child }) => child)),
   ]);
 }
