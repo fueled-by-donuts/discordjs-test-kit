@@ -2253,6 +2253,10 @@ export class DiscordMock {
       throw new Error(
         `discordjs-test-kit: ${user.username} was given no message to act on: it's ${message}. Wait for it with discord.waitForMessage(channel, text)`,
       );
+    if ("channelId" in message)
+      throw new Error(
+        `discordjs-test-kit: ${user.username} was given the bot's own discord.js Message. Give them the one from discord.waitForMessage(channel, text)`,
+      );
     if (!this.state.find(message))
       throw new Error(
         `discordjs-test-kit: ${user.username} can't see ${shown(message)}: it was deleted`,

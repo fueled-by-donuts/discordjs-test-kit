@@ -226,3 +226,17 @@ it("won't let a member click a message the bot deleted", async () => {
     "Alice was given no message to act on: it's undefined. Wait for it with discord.waitForMessage",
   );
 });
+
+it("says which message to use when a test clicks the bot's own discord.js one", async () => {
+  // Arrange
+  const { alice, menu } = await world(async () => {});
+  const theBots = { id: menu.id, channelId: menu.channel_id } as never;
+
+  // Act
+  const clicked = alice.click(theBots, "Close");
+
+  // Assert
+  await expect(clicked).rejects.toThrow(
+    "Alice was given the bot's own discord.js Message. Give them the one from discord.waitForMessage",
+  );
+});
