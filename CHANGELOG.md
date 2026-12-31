@@ -14,6 +14,8 @@
 - A number or a boolean the bot sends as text, such as a slowmode of `"5"` from `process.env`, a button's `disabled: "false"` or a command's `required: "true"`, is read as Discord reads it.
 - The bot can set how long a text channel's new threads stay open, and their slowmode.
 - When the bot defers and goes quiet, the message says it may be waiting on a timer or another service.
+- The kit needs `ws` 8.23.4 or later, which fixes security holes that let a peer crash or stall the server.
+- Tested with discord.js 14.29.
 
 ## 0.13.0
 
