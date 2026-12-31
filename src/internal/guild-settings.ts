@@ -6,7 +6,7 @@ import {
   type APIGuildOnboardingPrompt,
   type APIGuildWelcomeScreen,
 } from "discord-api-types/v10";
-import { applicationFlags } from "./gateway.js";
+import { integrationIdOf, integrationPayload } from "./integrations.js";
 import {
   dateProblems,
   formError,
@@ -341,9 +341,7 @@ export function registerGuildSettingsRoutes(
     new Map(
       [...guild.members.values()].flatMap(({ user }) => {
         if (!user.bot) return [];
-        const id = guild.integrationIds.get(user.id) ?? snowflake();
-        guild.integrationIds.set(user.id, id);
-        return [[id, user]];
+        return [[integrationIdOf(guild, user.id), user]];
       }),
     );
   // Get Guild Integrations: one for each bot, in the test guild's shape (2026-12-30). That the owner
@@ -356,33 +354,10 @@ export function registerGuildSettingsRoutes(
       if (!guild) return unknownGuild();
       if (!managesGuild(req)) return respond.missingPermissions();
       return respond.json(
-        [...integrations(guild)].map(([id, bot]) => {
-          const own = bot.id === state.bot.id;
-          const flags = own ? applicationFlags(mock.privilegedIntents) : 0;
-          return {
-            type: "discord",
-            name: bot.username,
-            account: { id: bot.id, name: bot.username },
-            enabled: true,
-            id,
-            application: {
-              id: bot.id,
-              name: bot.username,
-              icon: own ? state.applicationIcon : null,
-              description: own ? state.applicationDescription : "",
-              type: null,
-              summary: "",
-              is_monetized: false,
-              is_verified: false,
-              is_discoverable: false,
-              flags,
-              flags_new: String(flags),
-              bot,
-            },
-            scopes: ["bot", "applications.commands"],
-            user: state.requireUser(guild.ownerId),
-          };
-        }),
+        [...integrations(guild).values()].map((bot) => ({
+          ...integrationPayload(mock, guild, bot),
+          user: state.requireUser(guild.ownerId),
+        })),
       );
     }),
   );

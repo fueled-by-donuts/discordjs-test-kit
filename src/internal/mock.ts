@@ -81,6 +81,7 @@ import { registerGuildSettingsRoutes } from "./guild-settings.js";
 import { registerGuildRoutes } from "./guilds.js";
 import { answerHttps } from "./https-port.js";
 import { pictureFrom } from "./images.js";
+import { announceIntegration, removeIntegration } from "./integrations.js";
 import { deleteInvite, registerInviteRoutes } from "./invites.js";
 import { Journal } from "./journal.js";
 import {
@@ -809,6 +810,7 @@ export class DiscordMock {
       { ...member, guild_id: guild.id },
       GatewayIntentBits.GuildMembers,
     );
+    if (user.bot) announceIntegration(this, guild, user);
     return member;
   }
 
@@ -940,6 +942,7 @@ export class DiscordMock {
       { guild_id: guild.id, user },
       GatewayIntentBits.GuildMembers,
     );
+    if (user.bot) removeIntegration(this, guild, user);
   }
 
   /**
