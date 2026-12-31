@@ -3,17 +3,18 @@ title: What's missing
 description: The routes, events and fields of Discord's API the kit doesn't cover yet.
 ---
 
-The kit's tests reach 198 of the 213 REST routes a bot can call, and 67 of the 79 gateway events. If your bot calls a route the kit doesn't support, the test fails and names the route. A covered route can still lack a [field](#fields): when your bot sends one, the test fails and names the field.
+The kit's tests reach 205 of the 213 REST routes a bot can call, and 76 of the 79 gateway events. If your bot calls a route the kit doesn't support, the test fails and names the route. A covered route can still lack a [field](#fields): when your bot sends one, the test fails and names the field.
 
 Only calls a test makes through discord.js count. A route the kit answers but no test calls is listed here as missing. Another 15 routes need a user or OAuth2 token, which a bot doesn't have, so they're left out of the 213.
 
 ## By area
 
-- **Paid apps.** A test can't give a member or a server a purchase, so `interaction.entitlements` is always empty. The routes are covered, the entitlement and subscription events aren't.
-- **Server integrations** such as Twitch and YouTube: their events.
-- **Lists Discord fills in.** Sticker packs. The kit would have to make up their contents. The bot can send Discord's own stickers, but not fetch one with `client.fetchSticker(id)`.
-- **App identities.** Application identities and activity instances.
-- **Also:** group DM members, invite target users, GitHub- and Slack-compatible webhooks, the soundboard sounds update event and `RATE_LIMITED`.
+- **App identities.** Discord lists these routes without documenting them.
+- **Group DM members.** Adding one needs an OAuth2 token from the user, which a test's members don't give.
+- **GitHub-compatible webhooks.** Slack-compatible ones are covered.
+- **Server integrations** such as Twitch and YouTube, and removing an integration. Other bots' integrations are covered.
+- **Three events:** Discord's docs don't say what makes it send them in a way a test could cause.
+- **Activities.** No member can launch one, so `GET /applications/:/activity-instances/:` always answers that it doesn't exist.
 - The welcome messages and boost messages Discord itself posts in the system channel.
 - discord.js partials.
 
@@ -65,35 +66,19 @@ A search for messages doesn't take `embed_type` or `embed_provider`, and doesn't
 
 Each `:` stands for an id or a token.
 
-### REST routes (15)
+### REST routes (8)
 
 - `DELETE /channels/:/recipients/:`
-- `GET /applications/:/activity-instances/:`
 - `GET /applications/:/application-identities/:/:`
 - `GET /applications/:/users/:/identities/:/profile`
-- `GET /invites/:/target-users`
-- `GET /invites/:/target-users/job-status`
-- `GET /sticker-packs`
-- `GET /sticker-packs/:`
 - `GET /users/:/application-identities/:`
 - `PATCH /applications/:/users/:/identities/:/profile`
 - `POST /users/:/application-identities/:/:/:/delete`
 - `POST /webhooks/:/:/github`
-- `POST /webhooks/:/:/slack`
 - `PUT /channels/:/recipients/:`
-- `PUT /invites/:/target-users`
 
-### Gateway events (12)
+### Gateway events (3)
 
-- `ENTITLEMENT_CREATE`
-- `ENTITLEMENT_DELETE`
-- `ENTITLEMENT_UPDATE`
-- `GUILD_INTEGRATIONS_UPDATE`
 - `GUILD_SOUNDBOARD_SOUNDS_UPDATE`
-- `INTEGRATION_CREATE`
-- `INTEGRATION_DELETE`
 - `INTEGRATION_UPDATE`
-- `RATE_LIMITED`
-- `SUBSCRIPTION_CREATE`
 - `SUBSCRIPTION_DELETE`
-- `SUBSCRIPTION_UPDATE`

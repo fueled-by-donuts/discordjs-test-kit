@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-The audit log has what an anti-raid bot listens for: channels, roles, webhooks, invites, threads, pins and overwrites. A test can play the raider. 24 more open-source bots were run on the kit, and what they turned up was checked against a real Discord server.
+The audit log has what an anti-raid bot listens for: channels, roles, webhooks, invites, threads, pins and overwrites. A test can play the raider, or a customer who buys, cancels and gets a refund. 24 more open-source bots were run on the kit, and what they turned up was checked against a real Discord server.
 
 ### New
 
@@ -11,6 +11,9 @@ The audit log has what an anti-raid bot listens for: channels, roles, webhooks, 
 - The bot can search a server's messages, set a Community server's welcome screen and onboarding, pause invites and DMs with `guild.setIncidentActions()`, list integrations, and schedule an event on a stage.
 - `alice.setPresence({ status: "online", activities: [game, customStatus] })`: a member does several things at once, each with its `details` and `state`.
 - `alice.createEvent(name, stage, start)` takes a stage.
+- `discord.sku("Premium", "server subscription")` makes something the app sells. `alice.buy(premium)`, `alice.cancelSubscription(premium)`, `discord.refund(alice, premium)` and `discord.endSubscription(alice, premium)` send the bot the events Discord documents, and `skipTime` renews or ends the subscription.
+- The bot can list Discord's own sticker packs, limit an invite to a list of people, and post to a webhook in Slack's format.
+- The bot hears `guildIntegrationsUpdate` when another bot joins or leaves.
 - `npx discordjs-test-kit instructions` prints the guide to writing a bot's tests for the installed version, for you or your coding agent.
 
 ### May fail tests that passed
@@ -21,6 +24,8 @@ The audit log has what an anti-raid bot listens for: channels, roles, webhooks, 
 - A member can't click, react to or edit a message that was deleted.
 - A message the bot deletes on its own is no longer in the audit log, as on Discord. A bulk delete still is.
 - Repeats merge, as on Discord. When a moderator deletes three messages from the same person in a channel within five minutes, that's one entry with a `count` of 3, and the bot hears `guildAuditLogEntryCreate` once.
+- Fetching a server's full member list a second time within 30 seconds is refused with a `GatewayRateLimitError`, as on Discord. A bot that calls `guild.members.fetch()` in each command fails on the second one: it can read `guild.members.cache` after the first.
+- A premium button whose SKU isn't one of the test's is refused, once the test makes one with `discord.sku`.
 - `fetchAuditLogs()` without a `type` finds more entries than before.
 
 ### Fixes

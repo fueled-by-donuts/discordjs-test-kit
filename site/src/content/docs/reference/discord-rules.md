@@ -81,7 +81,8 @@ Checked nightly, except for what members do.
 - A File component shows a file on the message by `attachment://`, never a url: 50035.
 - `waitForMessage` reads the text of Text Displays.
 - Discord's limits on each part answer 50035, worded as Discord does: a select with no options, two components with the same `custom_id`, a label that's too long, a button without a `custom_id`.
-- A custom emoji's id and a premium button's SKU aren't checked. The kit can't tell one Discord would refuse from one the test didn't create.
+- A custom emoji's id isn't checked. The kit can't tell one Discord would refuse from one the test didn't create.
+- A premium button's SKU has to be one the test made with `discord.sku`: 50035. A test that makes none can send any.
 - A button's `style` can be sent as text: `"5"` is a link button.
 - Components without an `id` get one, numbered from 1, each before what it holds. Ids the bot gave are skipped.
 
@@ -354,6 +355,7 @@ The bot searches a server's messages (`GET /guilds/:id/messages/search`). What a
 ### Integrations
 
 - `guild.fetchIntegrations()` lists one for each bot in the server, with Manage Server. That the server's owner added them all is inferred. Removing one is not supported.
+- When another bot joins, leaves or is removed, the bot hears `guildIntegrationsUpdate` with the GuildIntegrations intent (inferred).
 
 ### Templates
 
@@ -383,6 +385,15 @@ The bot searches a server's messages (`GET /guilds/:id/messages/search`). What a
 - `INVITE_CREATE` and `INVITE_DELETE` need `GUILD_INVITES` and, according to discord.js, Manage Channels in the channel (inferred).
 - Joining through an invite raises its uses. One that reaches `max_uses` is deleted, with `INVITE_DELETE` (inferred).
 - Invites don't expire.
+
+### Invites for a list of people
+
+These were measured on a real server.
+
+- The bot sets the list as a file of user ids, with Manage Server. An id that isn't one, or a file without any: 50035.
+- Reading the list or its status needs Manage Server or View Audit Log, unless the bot made the invite: 50013.
+- Discord takes a moment to read the file: 1 second in the kit. Until then, the list answers 40115 and a second file 40114 (the second is inferred).
+- An invite without a list: 10129 for the list, 10124 for its status.
 
 ## Voice
 
@@ -461,7 +472,8 @@ The bot searches a server's messages (`GET /guilds/:id/messages/search`). What a
 - A server has 5 stickers, as without boosts. The bot gets 30039 past that. A member adding one makes the test throw.
 - The bot lists and gets stickers. It sees `user` only with Create or Manage Expressions, as documented.
 - The bot uploads stickers (a PNG or GIF file, with tags of 1 to 200 characters), edits their name, description and tags, and deletes them.
-- `client.fetchSticker(id)` gets a sticker from any server the bot is in, without `user`. An unknown id is 10060. One of Discord's own stickers is not supported.
+- `client.fetchSticker(id)` gets a sticker from any server the bot is in, without `user`. An unknown id is 10060. It gets Discord's own stickers too.
+- `client.fetchStickerPacks()` lists Discord's own packs, as they were on 2026-12-31. An unknown pack is 10061.
 - Stickers are in the audit log (entries 90 to 92).
 - Lottie stickers and stickers over 500 KiB are not supported.
 
@@ -591,12 +603,32 @@ The bot searches a server's messages (`GET /guilds/:id/messages/search`). What a
 - A webhook posts in its channel's threads by `thread_id`. It opens an archived one again, and can post in a locked one. Another channel's thread is 10003.
 - In a forum, it starts a post with `thread_name` and `applied_tags`. Naming neither a thread nor a post is 220001, and naming both is 220002.
 
+### Messages in Slack's format
+
+- A webhook's URL followed by `/slack` takes a Slack message, and posts its text and attachments as Discord does. The answer is the text `ok`.
+- discord.js reads that answer as a failure: `webhook.sendSlackMessage()` resolves to `false` though the message is posted. It does on Discord too.
+- An attachment's color that isn't one: 50035.
+- A Slack message over one of the embed limits is not supported.
+
 ### Following an announcement channel
 
 - Following one makes a webhook in the channel that follows, which needs Manage Webhooks there.
 - Publishing a post needs Send Messages and Read Message History, otherwise 50001. Someone else's post also needs Manage Messages.
 - A published post is flagged `CROSSPOSTED`, and copied to each follower with `IS_CROSSPOST`.
 - Publishing a post twice: 40033 (inferred). Publishing outside an announcement channel: 50001.
+
+## Purchases
+
+The app Discord's answers were checked on sells nothing, so these come from Discord's docs and are not checked.
+
+- `discord.sku` makes something the app sells, and `client.application.fetchSKUs()` lists it. A subscription is listed twice: its group, then itself.
+- `member.buy` sends `ENTITLEMENT_CREATE`. For a subscription, `SUBSCRIPTION_CREATE` comes first, not active yet, and `SUBSCRIPTION_UPDATE` last.
+- `interaction.entitlements` has what the member or the server paid for, without what has ended or was consumed.
+- A subscription renews each month, with `SUBSCRIPTION_UPDATE`. No entitlement event is sent.
+- A canceled subscription runs until the month is over. Then `ENTITLEMENT_UPDATE` carries `ends_at`, and `SUBSCRIPTION_UPDATE` says it's inactive.
+- A refund sends `ENTITLEMENT_DELETE`.
+- A member can't buy a consumable again until the bot consumes the last one.
+- The bot makes and deletes test entitlements to a subscription. One to a one-time purchase, and deleting one somebody paid for, are not supported.
 
 ## Audit log
 
@@ -628,6 +660,7 @@ The bot searches a server's messages (`GET /guilds/:id/messages/search`). What a
 - A bad token on identify or resume: 4004.
 - A payload that can't be read: 4002.
 - Opcode 8 (`members.fetch()`) answers with `GUILD_MEMBERS_CHUNK`. The full member list needs `GUILD_MEMBERS`.
+- Asking for a server's full member list twice within 30 seconds: `members.fetch()` rejects with a `GatewayRateLimitError`, as on Discord.
 - Opcode 3 (the bot's own `setPresence`) is accepted and dropped (inferred).
 - For opcode 31, see [Soundboard](#soundboard). Any other opcode the kit doesn't answer is not supported.
 - When the connection drops, discord.js resumes, and the events it missed are sent again.

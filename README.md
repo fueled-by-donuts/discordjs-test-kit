@@ -133,7 +133,7 @@ The share of Discord's API the kit's tests reach, counting the REST routes a bot
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/coverage-dark.svg">
-  <img alt="REST routes: 198 of 213, 93%. Gateway events: 67 of 79, 85%." src="docs/img/coverage-light.svg">
+  <img alt="REST routes: 205 of 213, 96%. Gateway events: 76 of 79, 96%." src="docs/img/coverage-light.svg">
 </picture>
 
 ## Docs
