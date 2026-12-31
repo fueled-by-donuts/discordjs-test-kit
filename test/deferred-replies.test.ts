@@ -65,6 +65,6 @@ it("fails a deferred reply once the bot goes quiet without answering", async () 
 
   // Assert
   await expect(reply).rejects.toThrow(
-    "the bot deferred, then went quiet for 2s",
+    /the bot deferred, then went quiet for 2s.*Either it never answers, or it waits longer than that on something the kit can't see/,
   );
 });

@@ -379,7 +379,7 @@ export class InteractionRun extends EventEmitter<{ change: [] }> {
           if (whenQuiet === "settle") return resolve(this);
           reject(
             new Error(
-              `discordjs-test-kit: the bot deferred, then went quiet for ${quietMs / 1000}s without editing in its reply, so the user sees "thinking…" until the token expires`,
+              `discordjs-test-kit: the bot deferred, then went quiet for ${quietMs / 1000}s without editing in its reply, so the user still sees "thinking…". Either it never answers, or it waits longer than that on something the kit can't see, such as a timer or another service: make that quick in the test`,
             ),
           );
         }, limitedMs + quietMs);

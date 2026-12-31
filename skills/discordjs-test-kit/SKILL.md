@@ -203,7 +203,7 @@ A failed test also prints "what happened in this test" (on stderr): each action,
 | `can't see "…": it's ephemeral, only alice can`   | Another member is acting on someone's private reply                                                                          |
 | `can't use /x: it needs permissions …`            | Use `discord.owner(server)`, or a member built with `permissions`                                                            |
 | `the bot didn't answer within 3s`                 | Discord would show "The application did not respond": a real bug                                                             |
-| `the bot deferred, then went quiet`               | The bot deferred and never answered: a real bug, or an `answerWith` you set                                                  |
+| `the bot deferred, then went quiet`               | The bot never answered: a real bug. Or it waits over 2 seconds on a timer or another service: make that quick in the test    |
 | `alice isn't a member of X`                       | The member acts in a server they never joined, or after `leave()`                                                            |
 | `no message in #x matched … within 2s. Last 3: …` | The bot didn't post it; the last messages show what it did post                                                              |
 | `unhandled requests: …`                           | The bot used a route, or sent a field, the kit doesn't model yet: report it                                                  |
