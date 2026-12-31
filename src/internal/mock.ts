@@ -4521,7 +4521,7 @@ function commandOptions(
   const sub = subcommands.find((o) => o.name === next);
   if (!sub)
     throw new Error(
-      `discordjs-test-kit: /${command} has no subcommand "${next}". It has: ${subcommands.map((o) => o.name).join(", ")}`,
+      `discordjs-test-kit: /${command} has no subcommand "${next}". ${subcommands.length ? `It has: ${subcommands.map((o) => o.name).join(", ")}` : "It has none"}`,
     );
   const nested = commandOptions(
     ("options" in sub ? sub.options : undefined) ?? [],
@@ -4582,7 +4582,7 @@ function buildOptions(
     const choices = "choices" in opt ? opt.choices : undefined;
     if (choices?.length && !choices.some((c) => c.value === value)) {
       throw new Error(
-        `discordjs-test-kit: /${command} option "${opt.name}" must be one of: ${choices.map((c) => c.name).join(", ")}`,
+        `discordjs-test-kit: /${command} option "${opt.name}" must be one of: ${choices.map((c) => (c.name === c.value ? c.name : `${JSON.stringify(c.value)} (${c.name})`)).join(", ")}`,
       );
     }
     // discord-api-docs interactions/application-commands, option structure: min/max_value and
