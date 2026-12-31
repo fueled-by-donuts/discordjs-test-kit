@@ -2768,7 +2768,7 @@ export class DiscordMock {
         }),
       ),
     );
-    // The users in messages and members have no banner.
+    // Discord's REST answers give the banner on a message's author and the like too; the kit's only here.
     const account = () => ({ ...state.bot, banner: state.botBanner });
     rest.route(
       "GET",
