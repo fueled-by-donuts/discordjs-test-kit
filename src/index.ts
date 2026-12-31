@@ -150,6 +150,17 @@ export type Message<G extends string = string> = APIMessage & {
   readonly [inGuild]: G;
 };
 
+/** What to pick, and in which row's menu, counted from 1. */
+export interface InMenu<G extends string = string> {
+  row: number;
+  pick:
+    | string
+    | RegExp
+    | (string | RegExp)[]
+    | Pickable<NoInfer<G>>
+    | Pickable<NoInfer<G>>[];
+}
+
 /**
  * What the member enters in the form (modal) the bot opens, by each field's label: text for a text
  * input; an option's label (or several) for a select, radio group or checkbox group; true or
@@ -319,6 +330,20 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
   select<H extends G>(
     message: Message<H>,
     picks: Pickable<G> | Pickable<G>[],
+    form?: Form<G>,
+  ): Promise<Message<H>>;
+  /**
+   * When several menus offer the same, such as two role menus in a settings panel, says which one:
+   * its `row`, counted from 1 as for `click`.
+   * @example
+   * ```ts
+   * await owner.select(settings, { row: 1, pick: modRole });
+   * await owner.select(settings, { row: 2, pick: mutedRole });
+   * ```
+   */
+  select<H extends G>(
+    message: Message<H>,
+    where: InMenu<G>,
     form?: Form<G>,
   ): Promise<Message<H>>;
   /**
@@ -1978,10 +2003,20 @@ class MemberActor {
 
   async select(
     message: APIMessage,
-    picks: string | RegExp | Pickable | (string | RegExp)[] | Pickable[],
+    what:
+      | string
+      | RegExp
+      | Pickable
+      | (string | RegExp)[]
+      | Pickable[]
+      | InMenu,
     form?: Form,
   ): Promise<APIMessage> {
     await this.botSettled();
+    const { row, pick: picks } =
+      typeof what === "object" && "pick" in what
+        ? what
+        : { row: undefined, pick: what };
     const list = Array.isArray(picks) ? picks : [picks];
     const labels = list.filter(
       (pick): pick is string | RegExp =>
@@ -1989,10 +2024,11 @@ class MemberActor {
     );
     return this.answer(
       labels.length
-        ? this.actor().selectOption(message, labels)
+        ? this.actor().selectOption(message, labels, row)
         : this.actor().pickEntities(
             message,
             (list as Pickable[]).map((pick) => pick.id),
+            row,
           ),
       form,
     );

@@ -8,6 +8,7 @@
 - The bot can schedule an event that repeats (`recurrenceRule`). When it ends, it's scheduled again for its next date, as on Discord, so a bot that waits for `Completed` never sees it.
 - The bot can let a member past the verification level (`member.setFlags(GuildMemberFlags.BypassesVerification)`), set its own banner, and edit its app's tags and install settings.
 - The components Discord released on December 17: overflow menus, collapsibles, color pickers in forms and thumbnail sizes. `alice.click(panel, "Archive")` presses an overflow menu's item by its label, and a form's color picker takes `"#5865F2"`. The kit refused a message that had them.
+- `alice.select(settings, { row: 2, pick: mutedRole })` picks in one of several menus that offer the same, such as two role menus in a settings panel. No test could do it before.
 - A member can post stickers: `alice.post(channel, { stickers: [mod.addSticker("wave")] })`.
 - Another bot, made with `bot: true`, can post buttons and containers (`components`), and edit its embeds and components: `statusBot.editMessage(alert, { embeds })`.
 

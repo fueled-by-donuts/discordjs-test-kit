@@ -71,6 +71,7 @@ it("should record the result when the winner reports", async () => {
 | a member who closed their DMs                    | `alice.closeDMs()`: the bot's DMs to them fail with 50007, so test what the bot says instead                                                        |
 | pick from a select menu                          | `await alice.select(message, "5-2")`                                                                                                                |
 | pick members, roles or channels                  | `await alice.select(setupPanel, [bob, discord.role(server, "mods")])`                                                                               |
+| pick in one of two similar menus                 | `await alice.select(settings, { row: 2, pick: mutedRole })`, counted from 1                                                                         |
 | start a thread                                   | `alice.startThread(channel, "Login help")`, or from a message; `{ private: true }` for a private one                                                |
 | a member whose Discord account is old or new     | `discord.member(server, "Erin", { accountAgeDays: 400 })`; without it, the account was made just now                                                |
 | reach a voice room the bot made                  | `alice.joinVoice(lobby)`, then `const room = await discord.waitForVoiceChannel(server, "Alice's room")`; its chat works like a text channel's       |

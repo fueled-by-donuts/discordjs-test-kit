@@ -55,7 +55,7 @@ If the menu offers members, roles or channels, pass those:
   test="invites the members someone picks"
 />
 
-When a message has several menus, your pick goes to the one that offers it.
+When a message has several menus, your pick goes to the one that offers it. If two offer the same, such as two role menus in a settings panel, say which row the menu is in: `alice.select(settings, { row: 2, pick: mutedRole })`.
 
 ## Fill in a form
 

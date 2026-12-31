@@ -1656,13 +1656,14 @@ export class DiscordMock {
       selectOption: (
         message: APIMessage,
         label: string | RegExp | (string | RegExp)[],
-      ) => this.userSelectsOption(user, message, label),
+        row?: number,
+      ) => this.userSelectsOption(user, message, label, row),
       /**
        * Picks users, roles or channels, by id, in the user, role, mentionable or channel select on
        * `message` that accepts them.
        */
-      pickEntities: (message: APIMessage, ids: string[]) =>
-        this.userPicksEntities(user, message, ids),
+      pickEntities: (message: APIMessage, ids: string[], row?: number) =>
+        this.userPicksEntities(user, message, ids, row),
       /** Votes for the answers labelled `labels` in `message`'s poll. */
       vote: (message: APIMessage, labels: string[]) => {
         this.requireVisibleTo(user, message);
@@ -2406,10 +2407,11 @@ export class DiscordMock {
     user: APIUser,
     message: APIMessage,
     labels: string | RegExp | (string | RegExp)[],
+    row?: number,
   ) {
     this.requireVisibleTo(user, message);
     this.requireTheBots(user, message);
-    const offered = componentsIn(message)
+    const offered = menusOn(user, message, row)
       .filter((c) => c.type === ComponentType.StringSelect)
       .flatMap((select) =>
         (select.options ?? []).map((option) => ({ select, option })),
@@ -2421,7 +2423,10 @@ export class DiscordMock {
       if (found.length !== 1)
         throw new Error(
           found.length
-            ? `discordjs-test-kit: ${quote(label)} matches ${found.length} options in ${shown(message)}: ${found.map(({ option }) => option.label).join(", ")}`
+            ? `discordjs-test-kit: ${quote(label)} matches ${found.length} options in ${shown(message)}: ${found.map(({ option }) => option.label).join(", ")}${sayWhichMenu(
+                message,
+                found.map((f) => f.select),
+              )}`
             : `discordjs-test-kit: ${user.username} can't pick ${quote(label)}: ${shown(message)} ${offered.length ? `offers ${offered.map(({ option }) => option.label).join(", ")}` : "has no select menu"}`,
         );
       return found[0]!;
@@ -2462,7 +2467,12 @@ export class DiscordMock {
   // `resolved` (interactions/receiving-and-responding#interaction-object-resolved-data-structure).
   // A user select offers the guild's members, a channel select the channels the user can view
   // (both inferred, not checked: the Discord app's picker isn't documented).
-  private userPicksEntities(user: APIUser, message: APIMessage, ids: string[]) {
+  private userPicksEntities(
+    user: APIUser,
+    message: APIMessage,
+    ids: string[],
+    row?: number,
+  ) {
     this.requireVisibleTo(user, message);
     this.requireTheBots(user, message);
     const channel = this.state.requireChannel(message.channel_id);
@@ -2524,7 +2534,7 @@ export class DiscordMock {
           return false;
       }
     };
-    const selects = componentsIn(message).filter(
+    const selects = menusOn(user, message, row).filter(
       (c) =>
         c.type === ComponentType.UserSelect ||
         c.type === ComponentType.RoleSelect ||
@@ -2535,7 +2545,7 @@ export class DiscordMock {
     if (found.length !== 1)
       throw new Error(
         found.length
-          ? `discordjs-test-kit: ${found.length} select menus on ${shown(message)} accept those picks`
+          ? `discordjs-test-kit: ${found.length} select menus on ${shown(message)} accept those picks${sayWhichMenu(message, found)}`
           : `discordjs-test-kit: ${user.username} can't pick those: ${shown(message)} ${selects.length ? "has no select menu that offers them" : "has no user, role, mentionable or channel select"}`,
       );
     const select = found[0]!;
@@ -5070,6 +5080,25 @@ function rowsOn(message: APIMessage): APIMessageComponent[][] {
   });
 }
 
+/** The menus on `message`, or the one in its `row`. */
+function menusOn(user: APIUser, message: APIMessage, row?: number) {
+  if (row === undefined) return componentsIn(message);
+  const there = rowsOn(message)[row - 1] ?? [];
+  if (there.some((c) => "custom_id" in c && !isPressable(c))) return there;
+  throw new Error(
+    `discordjs-test-kit: ${user.username} can't pick in row ${row}: ${shown(message)} has no select menu there. ${listRows(message)}`,
+  );
+}
+
+/** How to choose between menus that offer the same, when they are in different rows. */
+function sayWhichMenu(message: APIMessage, menus: APIMessageComponent[]) {
+  const rows = rowsOn(message);
+  const at = new Set(menus.map((m) => rows.findIndex((r) => r.includes(m))));
+  return at.size > 1
+    ? `. Say which one: { row: ${[...at].map((i) => i + 1).join(" or ")}, pick: … }`
+    : "";
+}
+
 function positionOf(message: APIMessage, button: APIMessageComponent) {
   const rows = rowsOn(message);
   const holds = (c: APIMessageComponent) =>
@@ -5108,13 +5137,19 @@ function buttonAt(
       `discordjs-test-kit: ${user.username} can't click ${quote(item)} at row ${row}, column ${column} of ${shown(message)}: there's no overflow menu there`,
     );
   if (button?.type === ComponentType.Button) return button;
+  throw new Error(
+    `discordjs-test-kit: ${user.username} can't click row ${row}, column ${column}: ${shown(message)} has no button there. ${listRows(message)}`,
+  );
+}
+
+function listRows(message: APIMessage): string {
+  const rows = rowsOn(message);
+  if (!rows.length) return "It has no rows of buttons";
   const listed = rows.map(
     (shownRow, i) =>
       `\n  row ${i + 1}: ${shownRow.map((c) => (isPressable(c) ? visibleLabel(c) : isMenu(c) ? "(an overflow menu)" : "(a select menu)")).join(", ")}`,
   );
-  throw new Error(
-    `discordjs-test-kit: ${user.username} can't click row ${row}, column ${column}: ${shown(message)} has no button there. ${rows.length ? `Counted from 1, it has:${listed.join("")}` : "It has no rows of buttons"}`,
-  );
+  return `Counted from 1, it has:${listed.join("")}`;
 }
 
 /** Bots label a board's blank tiles with a zero-width space, which would print as nothing. */

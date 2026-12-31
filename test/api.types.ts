@@ -170,6 +170,11 @@ void alice.runMessageCommand(challengesChannel, "Report", carolsMessage);
 const otherReply = await discord.waitForMessage(otherChannel, "x");
 // @ts-expect-error
 void alice.select(otherReply, "5-2");
+void alice.select({} as never, { row: 2, pick: discord.role(server, "mods") });
+// Another server's role in a row's menu
+const elsewhere = discord.role(otherServer, "elsewhere");
+// @ts-expect-error
+void alice.select({} as never, { row: 2, pick: elsewhere });
 // @ts-expect-error
 alice.react(discord.messages(otherChannel)[0]!, "✅");
 // A member's own DM, and the bot's answer to a click on it, belong to no server

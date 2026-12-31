@@ -225,3 +225,64 @@ it("says how to press one of several buttons that share a label", async () => {
     /matches 2 buttons .*: \(blank\), \(blank\)\. .*\{ row: 1, column: 2 \}/,
   );
 });
+
+it("picks in the menu of a row, when two offer the same", async () => {
+  // Arrange
+  const discord = await createDiscord();
+  const server = discord.guild("Arcade");
+  const general = discord.textChannel(server, "general");
+  const alice = discord.member(server, "alice");
+  const mods = discord.role(server, "mods");
+  const client = new Client({
+    intents: [GatewayIntentBits.Guilds],
+    ...discord.clientOptions,
+  });
+  const roles = (custom_id: string): Row => ({
+    type: ComponentType.ActionRow,
+    components: [{ type: ComponentType.RoleSelect, custom_id }],
+  });
+  const yesNo = (custom_id: string): Row => ({
+    type: ComponentType.ActionRow,
+    components: [
+      {
+        type: ComponentType.StringSelect,
+        custom_id,
+        options: [{ label: "Yes", value: "yes" }],
+      },
+    ],
+  });
+  client.on(Events.InteractionCreate, async (interaction) => {
+    if (interaction.isChatInputCommand())
+      await interaction.reply({
+        components: [
+          roles("mod"),
+          roles("muted"),
+          yesNo("logs"),
+          yesNo("welcome"),
+        ],
+      });
+    if (interaction.isAnySelectMenu())
+      await interaction.reply(`${interaction.customId}: ${interaction.values}`);
+  });
+  await discord.start(client, {
+    commands: [{ name: "settings", description: "Show the settings" }],
+  });
+  const settings = await alice.runCommand(general, "settings");
+
+  // Act
+  const role = await alice.select(settings, { row: 2, pick: mods });
+  const option = await alice.select(settings, { row: 4, pick: "Yes" });
+
+  // Assert
+  expect(role.content).toBe(`muted: ${mods.id}`);
+  expect(option.content).toBe("welcome: yes");
+  await expect(alice.select(settings, mods)).rejects.toThrow(
+    "accept those picks. Say which one: { row: 1 or 2, pick: … }",
+  );
+  await expect(alice.select(settings, "Yes")).rejects.toThrow(
+    "Say which one: { row: 3 or 4, pick: … }",
+  );
+  await expect(alice.select(settings, { row: 5, pick: mods })).rejects.toThrow(
+    "has no select menu there. Counted from 1, it has:",
+  );
+});
