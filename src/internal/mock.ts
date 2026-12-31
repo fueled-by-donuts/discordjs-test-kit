@@ -48,6 +48,7 @@ import {
   reachesThread,
   sees,
 } from "./access.js";
+import { installConflicts, installProblems } from "./application-rules.js";
 import { messageFile } from "./attachments.js";
 import {
   auditChange,
@@ -2767,16 +2768,18 @@ export class DiscordMock {
         }),
       ),
     );
+    // The users in messages and members have no banner.
+    const account = () => ({ ...state.bot, banner: state.botBanner });
     rest.route(
       "GET",
       "/users/@me",
-      authed(() => respond.json(state.bot)),
+      authed(() => respond.json(account())),
     );
     // The bot's own user changed: USER_UPDATE (gateway-events#user-update, no intent), then
     // GUILD_MEMBER_UPDATE in each server when its picture did. The test guild sent both on 2026-12-26,
     // and only the first when the picture was already gone.
     const announceBot = (oldAvatar: string | null) => {
-      this.gateway.dispatch(GatewayDispatchEvents.UserUpdate, state.bot);
+      this.gateway.dispatch(GatewayDispatchEvents.UserUpdate, account());
       if (state.bot.avatar === oldAvatar) return;
       for (const guild of state.guilds.values()) {
         const member = guild.members.get(state.bot.id);
@@ -2784,7 +2787,7 @@ export class DiscordMock {
       }
     };
     // docs.discord.food/resources/user#modify-current-user: returns the user. A bot changes
-    // `username` (2-32 characters) and `avatar` (image data or null); the other fields are for user
+    // `username` (2-32 characters), `avatar` and `banner` (image data or null); the other fields are for user
     // accounts or premium, so they're a Gap. The `token` field the docs add is a user account's new
     // token: a bot's doesn't change, so it's left out (inferred). A broken picture isn't refused: it takes the avatar away (test guild, 2026-12-26).
     rest.route(
@@ -2793,7 +2796,7 @@ export class DiscordMock {
       authed((req) => {
         const body = (req.body ?? {}) as Record<string, unknown>;
         const other = Object.keys(body).find(
-          (key) => key !== "username" && key !== "avatar",
+          (key) => !["username", "avatar", "banner"].includes(key),
         );
         if (other) return rest.gap(`PATCH the bot user's ${other}`);
         const malformed = formError(
@@ -2806,8 +2809,11 @@ export class DiscordMock {
         const { avatar } = state.bot;
         if ("username" in body) state.bot.username = body.username as string;
         if (picture.hash !== undefined) state.bot.avatar = picture.hash;
+        // Text that isn't a picture leaves the banner as it was (test guild, 2026-12-31).
+        const banner = pictureFrom(body.banner).hash;
+        if (banner !== undefined) state.botBanner = banner;
         announceBot(avatar);
-        return respond.json(state.bot);
+        return respond.json(account());
       }),
     );
     // docs.discord.food/resources/application, Get Current Application: "Returns the application
@@ -2839,6 +2845,7 @@ export class DiscordMock {
       team: null,
       flags: applicationFlags(this.privilegedIntents),
       verify_key: "0".repeat(64),
+      ...state.applicationInstall,
     });
     rest.route(
       "GET",
@@ -2861,25 +2868,45 @@ export class DiscordMock {
       authed(() => respond.error(404, 0, "404: Not Found")),
     );
     // docs.discord.food/resources/application, Modify Current Application: every param is
-    // optional and it "Returns the updated application object on success". Only the description, up
-    // to 400 characters (test guild, 2026-12-29), and the icon are modelled. The icon becomes the bot's avatar
+    // optional and it "Returns the updated application object on success". Modelled: the description, up
+    // to 400 characters (test guild, 2026-12-29), the icon, the tags and how the app is added to a server. The icon becomes the bot's avatar
     // too, under the same hash, and taking it away takes both (test guild, 2026-12-26).
     rest.route(
       "PATCH",
       "/applications/@me",
       authed((req) => {
         const body = (req.body ?? {}) as Record<string, unknown>;
-        const { description, icon, ...others } = body;
+        const {
+          description,
+          icon,
+          tags,
+          install_params,
+          custom_install_url,
+          ...others
+        } = body;
         const other = Object.keys(others).find(
           (key) => others[key] !== undefined,
         );
         if (other) return rest.gap(`modify current application ${other}`);
         if (description != null && typeof description !== "string")
           return respond.invalidFormBody();
-        const tooMuch = formError(
-          tooLong(["description", "default"], description, 400),
-        );
-        if (tooMuch) return tooMuch;
+        const install = { ...state.applicationInstall };
+        for (const [key, value] of Object.entries({
+          tags,
+          install_params,
+          custom_install_url,
+        }))
+          if (value !== undefined)
+            install[key] =
+              value === null || (Array.isArray(value) && !value.length)
+                ? undefined
+                : value;
+        const malformed =
+          formError([
+            ...tooLong(["description", "default"], description, 400),
+            ...installProblems(body),
+          ]) ?? formError(installConflicts(install));
+        if (malformed) return malformed;
         const picture = pictureFrom(icon);
         if (picture.broken)
           return formError([
@@ -2889,6 +2916,7 @@ export class DiscordMock {
               message: "Invalid image data",
             },
           ]);
+        state.applicationInstall = install;
         if (description !== undefined)
           state.applicationDescription = description ?? "";
         if (picture.hash !== undefined) {
@@ -3868,6 +3896,7 @@ export class DiscordMock {
       "/users/:userId",
       authed((req) => {
         const user = state.users.get(req.params.userId!);
+        if (user === state.bot) return respond.json(account());
         return user
           ? respond.json(user)
           : respond.error(404, 10013, "Unknown User");

@@ -312,6 +312,10 @@ export class DiscordState extends EventEmitter<{
   applicationDescription = "";
   /** The application icon's hash. */
   applicationIcon: string | null = null;
+  /** The app's `tags`, `install_params` and `custom_install_url`. One that isn't set isn't sent. */
+  applicationInstall: Record<string, unknown> = {};
+  /** The banner's hash of the bot's account. */
+  botBanner: string | null = null;
   /** The app's linked-role metadata records, set with PUT role-connections/metadata. */
   applicationRoleConnectionMetadata: APIApplicationRoleConnectionMetadata[] =
     [];

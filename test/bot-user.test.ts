@@ -4,6 +4,8 @@ import {
   Client,
   Events,
   GatewayIntentBits,
+  OAuth2Scopes,
+  PermissionsBitField,
   Routes,
 } from "discord.js";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -237,4 +239,73 @@ it("describes the bot's application: its servers, and the intents turned on for 
       ApplicationFlags.GatewayGuildMembersLimited |
       ApplicationFlags.GatewayMessageContentLimited,
   );
+});
+
+it("sets the bot's banner, keeps it when the next one isn't a picture, and takes it away", async () => {
+  // Arrange
+  await login();
+
+  // Act
+  const { banner } = await client.user!.setBanner(PNG);
+  await client.rest.patch(Routes.user(), { body: { banner: "nope" } });
+  const fetched = (await client.user!.fetch()).banner;
+  const none = (await client.user!.setBanner(null)).banner;
+
+  // Assert
+  expect(banner).toMatch(/^[0-9a-f]{32}$/);
+  expect([fetched, none]).toEqual([banner, null]);
+});
+
+it("edits the app's tags and how it's added to a server", async () => {
+  // Arrange
+  await login();
+
+  // Act
+  const app = await client.application!.edit({
+    tags: ["games", "ladder"],
+    installParams: {
+      scopes: [OAuth2Scopes.Bot],
+      permissions: new PermissionsBitField("SendMessages"),
+    },
+  });
+
+  // Assert
+  expect(app.tags).toEqual(["games", "ladder"]);
+  expect(app.installParams!.permissions.toArray()).toEqual(["SendMessages"]);
+});
+
+// As the test guild answered, 2026-12-31.
+it.each([
+  ["Must be 5 or fewer in length", { tags: ["1", "2", "3", "4", "5", "6"] }],
+  ["Must be 20 or fewer in length", { tags: ["x".repeat(21)] }],
+  ["The set already contains this value", { tags: ["a", "a"] }],
+  [
+    'Value "nope" is not a valid enum value',
+    { install_params: { scopes: ["nope"], permissions: "0" } },
+  ],
+  [
+    "Must be 1 or more in length",
+    { install_params: { scopes: [], permissions: "0" } },
+  ],
+  [
+    "Install permissions require the bot scope",
+    { install_params: { scopes: ["applications.commands"], permissions: "8" } },
+  ],
+  ["Not a well formed URL", { custom_install_url: "nope" }],
+  [
+    "mutually exclusive",
+    {
+      custom_install_url: "https://example.com",
+      install_params: { scopes: ["bot"], permissions: "8" },
+    },
+  ],
+])("refuses an app edit with %s", async (why, body) => {
+  // Arrange
+  await login();
+
+  // Act
+  const edited = client.rest.patch(Routes.currentApplication(), { body });
+
+  // Assert
+  await expect(edited).rejects.toThrow(why);
 });

@@ -20,7 +20,7 @@ export const REQUIRED = {
 };
 
 /** What Discord says of a value a list has already. */
-const ALREADY_THERE = {
+export const ALREADY_THERE = {
   code: "SET_TYPE_ALREADY_CONTAINS_VALUE",
   message: "The set already contains this value",
 };
