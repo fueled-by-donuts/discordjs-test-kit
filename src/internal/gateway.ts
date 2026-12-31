@@ -338,6 +338,7 @@ export class Gateway {
         return this.options.recordGap(
           "gateway op 8 for every member without GUILD_MEMBERS",
         );
+      if (!d.limit && this.refusesMembers(session, guildId, d.nonce)) return;
       members = d.limit ? all.slice(0, d.limit) : all;
     } else if (d.query !== undefined) {
       // Whatever the case, as the test guild matched it (2026-12-29).
@@ -371,6 +372,30 @@ export class Gateway {
         ...(d.nonce !== undefined ? { nonce: d.nonce } : {}),
       });
     }
+  }
+
+  /** When the bot last got a guild's whole member list, by guild. */
+  private readonly membersSentAt = new Map<string, number>();
+
+  /**
+   * Asking for every member is limited to "1 request per guild per bot every 30 seconds" (change-log
+   * #introducing-rate-limit-when-requesting-all-guild-members). RATE_LIMITED answers one that's too
+   * early, which discord.js turns into a GatewayRateLimitError. On the test guild (2026-12-31) only a request
+   * without a `limit` counted, and a refused one didn't start the 30 seconds again.
+   */
+  private refusesMembers(session: Session, guildId: string, nonce?: string) {
+    const now = Date.now();
+    const left = (this.membersSentAt.get(guildId) ?? -Infinity) + 30_000 - now;
+    if (left <= 0) {
+      this.membersSentAt.set(guildId, now);
+      return false;
+    }
+    this.send(session, GatewayDispatchEvents.RateLimited, {
+      opcode: GatewayOpcodes.RequestGuildMembers,
+      retry_after: left / 1000,
+      meta: { guild_id: guildId, ...(nonce !== undefined ? { nonce } : {}) },
+    });
+    return true;
   }
 
   /**
