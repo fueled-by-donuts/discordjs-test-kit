@@ -4064,22 +4064,34 @@ export class DiscordMock {
       run.responseType = type;
       run.emit("change");
       if (req.query.get("with_response") !== "true") return respond.noContent();
-      const original = run.original;
-      // resource.message: "only if type is CHANNEL_MESSAGE_WITH_SOURCE or UPDATE_MESSAGE".
-      const withMessage =
-        type === InteractionResponseType.ChannelMessageWithSource ||
-        type === InteractionResponseType.UpdateMessage;
+      // Discord's docs give a deferral no message, but Discord does: a deferred reply's resource is of
+      // type 4 and holds the loading message, an update's holds the updated message, and a deferred
+      // update has none. Recorded on Discord on 2026-11-15 by github.com/meocord/meocord (pull 977),
+      // and the `interaction` keys on 2026-11-14 by github.com/draca/CordSharp
+      // (Vectors/Live/Interactive.ResponseWithResult.json). For a form: inferred, not checked.
+      const message =
+        type === InteractionResponseType.Modal ? undefined : run.original;
+      const resourceType =
+        type === InteractionResponseType.DeferredChannelMessageWithSource
+          ? InteractionResponseType.ChannelMessageWithSource
+          : type;
+      const flags = message?.flags ?? 0;
       return respond.json({
         interaction: {
           id: run.id,
           type: run.type,
-          activity_instance_id: null,
-          response_message_id: original?.id ?? null,
-          response_message_loading: run.state === "deferred",
-          response_message_ephemeral: run.ephemeral,
+          ...(message && {
+            response_message_id: message.id,
+            response_message_loading: !!(flags & MessageFlags.Loading),
+            response_message_ephemeral: !!(flags & MessageFlags.Ephemeral),
+          }),
+          channel_id: run.channelId,
+          ...(run.guildId && { guild_id: run.guildId }),
         },
-        resource:
-          withMessage && original ? { type, message: original } : { type },
+        ...(message &&
+          type !== InteractionResponseType.DeferredMessageUpdate && {
+            resource: { type: resourceType, message },
+          }),
       });
     });
 
