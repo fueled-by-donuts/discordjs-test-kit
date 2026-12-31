@@ -1,5 +1,11 @@
 import { once } from "node:events";
-import { Client, Events, GatewayIntentBits, Routes } from "discord.js";
+import {
+  Client,
+  Events,
+  GatewayIntentBits,
+  GuildMemberFlags,
+  Routes,
+} from "discord.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createDiscordMock, type DiscordMock } from "../src/internal/mock.js";
 import { Permission } from "../src/internal/payloads.js";
@@ -250,4 +256,44 @@ it("refuses to add a member with an OAuth2 token, since the test world issues no
 
   // Assert
   await expect(added).rejects.toMatchObject({ code: 50025 });
+});
+
+it.each([
+  Permission.ManageGuild,
+  Permission.ManageRoles,
+  Permission.ModerateMembers | Permission.KickMembers | Permission.BanMembers,
+])(
+  "lets a member past the verification level, with permissions %s",
+  async (permissions) => {
+    // Arrange
+    mock.grantBot(permissions);
+    const guild = await start([
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMembers,
+    ]);
+    const alice = (await guild.members.fetch()).find(
+      (m) => m.user.username === "alice",
+    )!;
+    const updated = once(client, Events.GuildMemberUpdate);
+
+    // Act
+    await alice.setFlags(GuildMemberFlags.BypassesVerification);
+
+    // Assert
+    const [, after] = await updated;
+    expect(after.flags.toArray()).toEqual(["BypassesVerification"]);
+  },
+);
+
+it("refuses a member's flags from a bot that can only time members out", async () => {
+  // Arrange
+  mock.grantBot(Permission.ModerateMembers);
+  const guild = await start([GatewayIntentBits.Guilds]);
+  const alice = (await guild.members.fetch({ query: "alice" })).first()!;
+
+  // Act
+  const edited = alice.setFlags(GuildMemberFlags.BypassesVerification);
+
+  // Assert
+  await expect(edited).rejects.toMatchObject({ code: 50013 });
 });

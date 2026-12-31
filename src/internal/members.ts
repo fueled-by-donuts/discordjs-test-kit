@@ -3,6 +3,7 @@ import {
   ChannelType,
   GatewayDispatchEvents,
   GatewayIntentBits,
+  GuildMemberFlags,
   type APIAuditLogEntry,
   type APIBan,
   type APIGuildMember,
@@ -243,7 +244,7 @@ export function registerMemberRoutes(
       // By name, because discord.js's timeouts carry a `communicationDisabledUntil` Discord ignores.
       const self = userId === bot;
       const own = req.params.userId === "@me";
-      const other = ["flags", ...(own ? [] : ["avatar", "banner", "bio"])].find(
+      const other = (own ? ["flags"] : ["avatar", "banner", "bio"]).find(
         (k) => k in body,
       );
       if (other) return rest.gap(`PATCH member ${other}`);
@@ -261,6 +262,28 @@ export function registerMemberRoutes(
       const member = guild.members.get(userId);
       if (!member) return unknownMember(userId);
 
+      if ("flags" in body) {
+        // resources/guild#modify-guild-member: flags need "MANAGE_GUILD or MANAGE_ROLES or (MODERATE_MEMBERS
+        // and KICK_MEMBERS and BAN_MEMBERS)". The test guild refused its bot, which has none of those, with
+        // 50013 (2026-12-31); that any of them is enough, whoever the member is, is inferred, not checked.
+        const allowed =
+          botHas(guild, Permission.ManageGuild) ||
+          botHas(guild, Permission.ManageRoles) ||
+          botHas(
+            guild,
+            Permission.ModerateMembers |
+              Permission.KickMembers |
+              Permission.BanMembers,
+          );
+        if (!allowed) return respond.missingPermissions();
+        // resources/guild#guild-member-object-guild-member-flags: the only editable one. What Discord makes
+        // of a change to the others isn't documented.
+        if (
+          (Number(body.flags ?? 0) ^ member.flags) &
+          ~GuildMemberFlags.BypassesVerification
+        )
+          return rest.gap("PATCH member flags other than BypassesVerification");
+      }
       if ("nick" in body) {
         // Your own nickname through @me needs CHANGE_NICKNAME; through an id, even the bot's own,
         // MANAGE_NICKNAMES (contract run 45915019593 got 403 50013 with Change Nickname alone),
@@ -346,7 +369,13 @@ export function registerMemberRoutes(
       }
 
       const memberChanges = (
-        ["nick", "communication_disabled_until", "mute", "deaf"] as const
+        [
+          "nick",
+          "communication_disabled_until",
+          "mute",
+          "deaf",
+          "flags",
+        ] as const
       )
         .filter((key) => key in body && body[key] !== (member[key] ?? null))
         .map((key) => change(key, member[key] ?? null, body[key] ?? null));
@@ -357,6 +386,7 @@ export function registerMemberRoutes(
       const reason = reasonOf(req);
 
       if ("nick" in body) member.nick = (body.nick as string | null) || null;
+      if ("flags" in body) member.flags = Number(body.flags ?? 0);
       if ("bio" in body) guild.botBio = String(body.bio ?? "");
       const pictures = member as {
         avatar?: string | null;
