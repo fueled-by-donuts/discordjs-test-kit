@@ -1,4 +1,9 @@
-# discordjs-test-kit
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/fueled-by-donuts/discordjs-test-kit/main/docs/img/logo-dark.svg">
+    <img alt="discordjs-test-kit" src="https://raw.githubusercontent.com/fueled-by-donuts/discordjs-test-kit/main/docs/img/logo-light.svg" width="436">
+  </picture>
+</h1>
 
 Test your discord.js bot the way people use it. Your tests run its commands, press its buttons and read its replies on a fake Discord that runs on your machine, so you don't need a bot token or a test server.
 

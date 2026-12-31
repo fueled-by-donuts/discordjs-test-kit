@@ -215,7 +215,7 @@ These rules decide what ships. A color or font that isn't in this file isn't in 
 
 Each rule ends with how a break is caught: `[lint]` a command fails, `[axe]` an accessibility test fails, `[review]` someone looks at the screen.
 
-This file covers the docs site in `site/`. The README is read on GitHub and npm, in their look.
+This file covers the docs site in `site/`. The README is read on GitHub and npm, in their look, under our logo.
 
 ## Overview
 
@@ -226,7 +226,7 @@ This file covers the docs site in `site/`. The README is read on GitHub and npm,
 
 ## Logo
 
-- **Files:** `@site/src/assets/mark.svg` on any background, `@site/public/favicon.svg` for the browser tab, which is the same drawing, and `@site/src/assets/wordmark.svg` for the name, which takes the color of the text around it.
+- **Files:** `@site/src/assets/mark.svg` on any background, `@site/public/favicon.svg` for the browser tab, which is the same drawing, and `@site/src/assets/wordmark.svg` for the name, which takes the color of the text around it. The README opens with both in one picture, `@docs/img/logo-light.svg` and `@docs/img/logo-dark.svg`.
 - **Shows:** the target that crash-test cars carry: a `brand` disc with two `ink` quarters. A bot fails here, in a test, and not on Discord.
 - **The mark is 40px wide in the header and 32px on a phone, with 24px between it and the name from 1152px up, and 16px below that.** [review]
   Why (inferred): the two quarters blur into one dark spot when the mark gets small beside its name.
