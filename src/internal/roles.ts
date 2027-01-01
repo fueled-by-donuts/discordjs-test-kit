@@ -146,14 +146,22 @@ export function addRole(
   );
 }
 
-/** Deletes the role, which every member loses: GUILD_ROLE_DELETE, and ROLE_DELETE in the audit log. */
+/**
+ * Deletes the role, and logs ROLE_DELETE. Who holds it loses it first, each with a GUILD_MEMBER_UPDATE, then
+ * the channels whose overwrites name it, each with a CHANNEL_UPDATE, and GUILD_ROLE_DELETE comes last. The
+ * test guild did so for one holder (43 of 43) and one channel (4 of 4), 2027-01-01.
+ */
 export function deleteRole(
   mock: DiscordMock,
   guild: GuildRecord,
   role: APIRole,
   by: By,
 ) {
-  // Its overwrites go first, each with a CHANNEL_UPDATE before the GUILD_ROLE_DELETE (test guild, 2027-01-01).
+  for (const member of guild.members.values()) {
+    if (!member.roles.includes(role.id)) continue;
+    member.roles = member.roles.filter((id) => id !== role.id);
+    mock.announceMember(guild, member);
+  }
   for (const id of guild.channelIds) {
     const channel = mock.state.requireChannel(id);
     if (!("permission_overwrites" in channel)) continue;
@@ -164,8 +172,6 @@ export function deleteRole(
     mock.announceUpdate(channel);
   }
   guild.roles.delete(role.id);
-  for (const member of guild.members.values())
-    member.roles = member.roles.filter((id) => id !== role.id);
   announceRole(mock, guild, GatewayDispatchEvents.GuildRoleDelete, {
     role_id: role.id,
   });

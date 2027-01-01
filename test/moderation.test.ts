@@ -3,6 +3,7 @@ import type {
   APIChannel,
   APIRole,
   APITextChannel,
+  APIUser,
 } from "discord-api-types/v10";
 import {
   ChannelType,
@@ -213,6 +214,38 @@ it("creates a role just above @everyone, edits and deletes it, and refuses to gr
   await role.delete();
   expect((await deleted)[0].id).toBe(role.id);
   expect(record.members.get(alice.id)!.roles).not.toContain(role.id);
+});
+
+it("tells the bot who loses a deleted role, then which channel, before the role is gone", async () => {
+  // Arrange
+  const { guild, record, alice } = await start(Permission.ManageRoles);
+  mock.addMember(record, mock.createUser("carol"));
+  const role = await guild.roles.create({ name: "helpers" });
+  await (await guild.members.fetch(alice.id)).roles.add(role);
+  const general = mock.createTextChannel(record, "general");
+  (general as APITextChannel).permission_overwrites = [
+    { id: role.id, type: OverwriteType.Role, allow: "0", deny: "64" },
+  ];
+  await mock.waitForIdle();
+  const events: string[] = [];
+  client.on(Events.Raw, ({ t, d }: { t: string; d: { user?: APIUser } }) =>
+    events.push(d.user ? `${t} ${d.user.username}` : t),
+  );
+  const deleted = once(client, Events.GuildRoleDelete);
+
+  // Act
+  await role.delete();
+
+  // Assert
+  await deleted;
+  expect(events.filter((e) => !e.startsWith("GUILD_AUDIT"))).toEqual([
+    "GUILD_MEMBER_UPDATE alice",
+    "CHANNEL_UPDATE",
+    "GUILD_ROLE_DELETE",
+  ]);
+  expect(guild.members.cache.get(alice.id)!.roles.cache.has(role.id)).toBe(
+    false,
+  );
 });
 
 it("refuses to edit a role below the bot's to grant a permission the bot lacks", async () => {
