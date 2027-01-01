@@ -38,7 +38,7 @@ export const sections = [
   folder("Guides", "guides"),
   folder("Recipes", "recipes"),
   folder("Concepts", "concepts"),
-  section("Command line", ["check-permissions.mdx"]),
+  section("Command line", ["check-permissions.mdx", "check-failures.mdx"]),
   folder("Reference", "reference"),
 ];
 // TypeDoc writes this page during the build, so there is no file to read yet.

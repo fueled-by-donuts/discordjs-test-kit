@@ -37,6 +37,8 @@ interface Line {
 /** What happened in one test, in order: members' actions, Dispatches, requests and crashes. */
 export class Journal {
   private lines: Line[] = [];
+  /** Each request's line, kept after `lines` is trimmed. */
+  private readonly requests = new WeakMap<LoggedRequest, Line>();
   private dropped = 0;
   private readonly startedAt = now();
   /** What each interaction is, by its id and its token: `alice's /ping`. */
@@ -63,7 +65,9 @@ export class Journal {
     }
     // The skipped time is taken back when the test ends, while the bot may still be sending.
     const at = Math.max(now(), this.lines.at(-1)?.at ?? 0);
-    this.lines.push({ at, who, what, ...more });
+    const line = { at, who, what, ...more };
+    this.lines.push(line);
+    if (request) this.requests.set(request, line);
     // Trimmed in batches: shift() on every line would move the whole list each time.
     if (this.lines.length < MAX_LINES * 2) return;
     this.dropped += MAX_LINES;
@@ -116,6 +120,11 @@ export class Journal {
       line.at >= (since ?? 0)
       ? this.safe(written(line))
       : undefined;
+  }
+
+  /** `request` with its answer, as the log has it. */
+  requestLine(request: LoggedRequest): string {
+    return this.safe(written(this.requests.get(request)!));
   }
 
   /** What an interaction is, by its id: `alice's /ping`. */

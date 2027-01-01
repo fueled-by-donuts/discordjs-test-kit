@@ -322,6 +322,8 @@ export class InteractionRun extends EventEmitter<{ change: [] }> {
   // Discord's deadlines run on its clock, which a starved bot process can't slow: wall time, and
   // what the test skipped.
   readonly createdAt = botNow();
+  /** The test's action it came from, as `Failures` counts them. */
+  readonly action: number | undefined;
 
   constructor(
     private mock: DiscordMock,
@@ -336,6 +338,7 @@ export class InteractionRun extends EventEmitter<{ change: [] }> {
     readonly source?: APIMessage,
   ) {
     super();
+    this.action = mock.rest.failures?.action;
     if (source) this.originalMessage = source;
   }
 
@@ -684,6 +687,13 @@ export class DiscordMock {
     opts?: { once?: boolean },
   ): () => void {
     return this.rest.use(method, path, handler, opts);
+  }
+
+  /** Whether a request to `path` answers an interaction, rather than posts by a webhook of the bot's own. */
+  answersInteraction(path: string): boolean {
+    return [...this.interactions.values()].some(({ token }) =>
+      path.includes(token),
+    );
   }
 
   /** Each interaction so far whose member got no answer, and why. */

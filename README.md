@@ -127,6 +127,14 @@ npx discordjs-test-kit check-permissions
 
 Runs your tests once without each permission they give the bot, and reports where it then crashes or leaves a member without an answer. See [Check permissions](https://discordjs-test-kit.pages.dev/check-permissions/).
 
+## When Discord fails
+
+```sh
+npx discordjs-test-kit check-failures
+```
+
+Runs your tests once for each kind of request your bot sends, with Discord failing that one, and reports the same two things. See [Check failures](https://discordjs-test-kit.pages.dev/check-failures/).
+
 ## Discord API coverage
 
 The share of Discord's API the kit's tests reach, counting the REST routes a bot can call and the gateway events. If your bot calls a route, or sends a field, the kit doesn't support, the test fails and names it. [What's missing](https://discordjs-test-kit.pages.dev/reference/missing/) lists the rest.
@@ -152,6 +160,7 @@ The docs are at [discordjs-test-kit.pages.dev](https://discordjs-test-kit.pages.
 - [What's missing](https://discordjs-test-kit.pages.dev/reference/missing/) from Discord's API: areas, fields, and every route and event
 - [When a test fails](https://discordjs-test-kit.pages.dev/concepts/failed-tests/): crashes, and the log a failed test prints
 - [Check permissions](https://discordjs-test-kit.pages.dev/check-permissions/): your tests without each permission the bot has
+- [Check failures](https://discordjs-test-kit.pages.dev/check-failures/): your tests with Discord failing each kind of request
 - [Discord failing](https://discordjs-test-kit.pages.dev/recipes/discord-failing/): 5xx, rate limits, lost sessions
 - [Several shards](https://discordjs-test-kit.pages.dev/recipes/several-shards/): test a sharded bot, with servers on the shards you pick
 - [Testing guide](skills/discordjs-test-kit/SKILL.md): the skill agents read

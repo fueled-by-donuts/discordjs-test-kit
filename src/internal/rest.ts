@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Failures } from "./failures.js";
 import { wall } from "./runnable-clock.js";
 import { asDiscordReads, textError } from "./sent-as-text.js";
 
@@ -151,6 +152,8 @@ export class RestRouter {
   private readonly lastStatus = new Map<string, number>();
   /** Whether discord.js waits out a 429. A bot that sets `rejectOnRateLimit` gets an error at once. */
   waitsOutRateLimits = true;
+  /** Set while the Failure check runs. */
+  failures?: Failures;
 
   constructor(private readonly onRequest?: (request: LoggedRequest) => void) {}
 
@@ -225,6 +228,16 @@ export class RestRouter {
     this.overrides = [];
   }
 
+  /** The Failure check's answer to `request`. An Override is the test's own say on what fails. */
+  private failure(request: LoggedRequest): RestResponse | undefined {
+    const { method, path } = request;
+    const isIts = (one: Route) => one.method === method && one.regex.test(path);
+    const route = this.failures && this.builtins.find(isIts);
+    return route && !this.overrides.some(isIts)
+      ? this.failures!.answer(request, `${method} ${route.pattern}`)
+      : undefined;
+  }
+
   async handle(req: IncomingMessage, res: ServerResponse, prefix: RegExp) {
     const url = new URL(req.url!, "http://localhost");
     // Discord reads "//", which an empty id leaves, as "/" (test guild, 2026-12-31).
@@ -241,9 +254,9 @@ export class RestRouter {
     const entry: LoggedRequest = { method, path, status: 0, body };
     this.log.push(entry);
     this.onRequest?.(entry);
-    let result: RestResponse | undefined;
+    let result = this.failure(entry);
     const read = asDiscordReads(body, path);
-    for (const list of [this.overrides, this.builtins]) {
+    for (const list of result ? [] : [this.overrides, this.builtins]) {
       for (const route of [...list]) {
         if (route.method !== method) continue;
         const match = route.regex.exec(path);

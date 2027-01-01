@@ -48,8 +48,8 @@ npm run format:check  # oxfmt (check only)
 - `src/internal/state.ts` — the Model
 - `src/internal/rest.ts` — Route matching, Overrides, the Request log, `respond.*`
 - `src/internal/journal.ts`, `bot-errors.ts` — what a failed test prints, and the crashes that fail one
-- `src/cli.ts` — `discordjs-test-kit check-permissions` (ADR 0009); `src/internal/withheld.ts` takes
-  the permission away
+- `src/cli.ts` — `discordjs-test-kit check-permissions` (ADR 0009) and `check-failures` (ADR 0011);
+  `src/internal/withheld.ts` takes the permission away, `failures.ts` fails the requests
 - `src/internal/gateway.ts` — Sessions, identify/resume, intent-filtered Dispatches
 - `src/internal/payloads.ts` — permission computation, Gateway payload builders
 - `test/fixtures/bot.ts` — a small stock bot the tests drive

@@ -27,7 +27,7 @@ said so: `find(bob, text)` hid that it waits, that it returns a bot message, and
 their DMs. JP's bar since: a name the reader can't explain without the docs is a bad name.
 
 **Amended 2026-12-29.** The package also has a command, `check-permissions` (ADR 0009). `src/index.ts`
-is still the only import.
+is still the only import. A second one, `check-failures`, is proposed in ADR 0011.
 
 ## Consequences
 

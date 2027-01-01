@@ -1,0 +1,64 @@
+---
+title: Check failures
+description: Run your tests with Discord failing each kind of request your bot sends, and find where it crashes or goes silent.
+---
+
+Discord sometimes answers a request with an error. See what your bot does when that happens:
+
+```sh
+npx discordjs-test-kit check-failures
+```
+
+It runs your tests normally and notes which requests your bot sends: messages, replies, reactions, role changes and so on. Then it runs them again for each kind, with Discord failing that one.
+
+After each thing a member does in your test, the first request of that kind gets a `500 Internal Server Error`. discord.js tries a request like that three more times, and those fail too. Everything else works, so your bot can still tell the member that something went wrong.
+
+The report lists each test where the bot:
+
+- **crashed**: nothing caught the error, which stops the bot on a real server, or it logged a bug such as a `TypeError`
+- **didn't answer** a member who used a command, a button, a menu or a form
+
+```
+When Discord fails DELETE /guilds/:guildId/members/:userId:
+  mod's /kick got no answer: the bot didn't answer within 3s, so Discord shows the user "The application did not respond"
+    after DELETE /guilds/My Server/members/alice → 500 500: Internal Server Error
+    in tests/moderation.test.ts > moderation > kicks
+
+When Discord fails POST /channels/:channelId/messages:
+  the bot crashed: HTTPError: Internal Server Error
+    after POST /channels/#general/messages "Be kind" → 500 500: Internal Server Error
+    in tests/rules.test.ts > posts the rules
+
+Fine when Discord fails: PUT /guilds/:guildId/bans/:userId.
+Found 2 problems. A bot that catches the error and tells the member has none.
+```
+
+A crash without a line of your bot's, like the second one, usually comes from a call without `await`, such as `channel.send("Be kind")`. A `try` around it doesn't catch its error.
+
+Your assertions don't count in those runs, since many would fail only because the request did. The report also leaves out problems the bot already has when Discord works.
+
+## Arguments
+
+To check only some of your tests, add the arguments you'd give vitest:
+
+```sh
+npx discordjs-test-kit check-failures tests/tickets
+npx discordjs-test-kit check-failures -t "opens a ticket"
+```
+
+It runs your tests once per kind of request, so 10 seconds of tests and 12 kinds take at least 2 minutes.
+
+It exits with 1 when it finds a problem, and with 2 when it couldn't check, because the tests didn't run or their process died.
+
+## What it leaves out
+
+- **Commands without a test.** It covers what your tests cover.
+- **Messages.** When a message such as `!ping` goes unanswered, it isn't reported. Write a test of your own with [`answerWith`](/recipes/discord-failing/).
+- **The answer itself failing.** When the reply to a command is the request that fails, a member without an answer isn't reported. A crash is.
+- **Starting up.** Requests before the first thing a member does aren't failed.
+- **Requests about your app**: registering commands, and reading its purchases and emojis.
+- **Bots that listen for errors.** An error the bot goes on from isn't a crash here. After an error in an event listener, that takes `client.on("error", …)` or `process.on("uncaughtException", …)`. After a promise nobody awaited, `process.on("unhandledRejection", …)` works too. If that code is in a file your tests don't load, the report does list those errors.
+- **The rest of a test that fails.** When an assertion fails partway through a test, the actions after it don't run. A route listed as fine was fine in the part that ran, so short tests check more.
+- **What a failure leads to later.** If `/setup` fails and `/panel` then breaks because nothing was set up, only `/setup` can be reported.
+
+To test one failure and check what the member reads, see [Discord failing](/recipes/discord-failing/).

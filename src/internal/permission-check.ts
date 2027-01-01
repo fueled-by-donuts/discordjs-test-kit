@@ -2,18 +2,21 @@ import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-// What `discordjs-test-kit check-permissions` (src/cli.ts) and the kit inside each test tell each
-// other: the command names the permission to withhold and a folder, and each test leaves a record there.
+// What the two checks of `discordjs-test-kit` (src/cli.ts) and the kit inside each test tell each other: the
+// command names a folder and the permission to withhold, or the route that fails, and each test leaves a
+// record in the folder.
 
 /** The folder records go in. Set only while the check runs. */
 export const RECORDS = "DISCORDJS_TEST_KIT_RECORDS";
 /** The bit of the permission the bot goes without. Not set in the run with all of them. */
 export const WITHHELD = "DISCORDJS_TEST_KIT_WITHHELD";
+/** The Route that fails. Empty in the run where none does, not set when permissions are checked. */
+export const FAILING = "DISCORDJS_TEST_KIT_FAILING";
 
 /** A crash, or a member left without an answer. */
 export interface Problem {
   what: string;
-  /** The last request Discord had refused by then. */
+  /** The last request Discord had refused by then, or the one that failed. */
   refused?: string | undefined;
 }
 
@@ -23,6 +26,8 @@ export interface TestRecord {
   test: string;
   /** The permissions the test gave the bot, @everyone's included. */
   granted: string;
+  /** The Routes the bot used after the test's first action, when failures are checked. */
+  routes: string[];
   problems: Problem[];
 }
 
@@ -31,7 +36,11 @@ export function runningCheck() {
   const folder = process.env[RECORDS];
   const withheld = process.env[WITHHELD];
   return folder
-    ? { folder, withheld: withheld ? BigInt(withheld) : undefined }
+    ? {
+        folder,
+        withheld: withheld ? BigInt(withheld) : undefined,
+        failing: process.env[FAILING],
+      }
     : undefined;
 }
 

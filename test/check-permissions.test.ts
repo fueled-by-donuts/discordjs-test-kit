@@ -1,50 +1,14 @@
-import { execFileSync } from "node:child_process";
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { root, run } from "./fixtures/run-inner.js";
+import { installProject } from "./fixtures/installed-project.js";
+import { run } from "./fixtures/run-inner.js";
 
-const project = mkdtempSync(join(tmpdir(), "kit-project-"));
-const modules = join(project, "node_modules");
-const cli = join(modules, "discordjs-test-kit/dist/cli.js");
-
-/** A bot's own project, with the kit installed from what `npm pack` makes. */
+let project: string;
+let cli: string;
+let remove: () => void;
 beforeAll(() => {
-  execFileSync("npm", ["pack", "--pack-destination", project], {
-    cwd: root,
-    stdio: "ignore",
-  });
-  const tarball = readdirSync(project).find((file) => file.endsWith(".tgz"))!;
-  execFileSync("tar", ["-xzf", tarball], { cwd: project });
-  mkdirSync(modules);
-  cpSync(join(project, "package"), join(modules, "discordjs-test-kit"), {
-    recursive: true,
-  });
-  for (const name of ["vitest", "discord.js", "discord-api-types", "ws"])
-    symlinkSync(join(root, "node_modules", name), join(modules, name));
-  writeFileSync(join(project, "package.json"), '{ "type": "module" }');
-  const source = join(root, "test/fixtures/permission-project");
-  cpSync(join(source, "bot.ts"), join(project, "bot.ts"));
-  for (const file of ["bot", "dies"])
-    writeFileSync(
-      join(project, `${file}.test.ts`),
-      readFileSync(join(source, `${file}.tests.ts`), "utf8").replace(
-        "../../../src/index.js",
-        "discordjs-test-kit",
-      ),
-    );
+  ({ project, cli, remove } = installProject("permission-project"));
 }, 60_000);
-afterAll(() => rmSync(project, { recursive: true }));
+afterAll(() => remove());
 
 it.concurrent("reports what a bot does badly without each permission", async () => {
   // Act
