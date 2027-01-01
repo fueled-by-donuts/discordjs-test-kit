@@ -31,6 +31,7 @@ Before building or changing UI, read DESIGN.md.
 
 ```
 npm run test          # vitest run (contract scenarios run against the mock only)
+npm run test:random   # 3,000 new random sequences of actions; npm test runs 20 fixed ones
 npm run test:contract # mock vs the real test guild; needs DISCORD_CONTRACT_TOKEN
 npm run typecheck     # tsc --noEmit
 npm run lint          # oxlint
@@ -52,6 +53,8 @@ npm run format:check  # oxfmt (check only)
 - `src/internal/gateway.ts` — Sessions, identify/resume, intent-filtered Dispatches
 - `src/internal/payloads.ts` — permission computation, Gateway payload builders
 - `test/fixtures/bot.ts` — a small stock bot the tests drive
+- `test/random-actions.test.ts`, `test/random/` — random sequences of what members and the bot do; after
+  each, a stock Client's cache must equal a fetch. What the two can't agree on is in `check.ts`, with why
 - `contract/` — the same bot-triggered scenarios against the mock and the test guild,
   compared by status and shape; accepted differences in `baseline.json`. `edges.json` holds
   Discord's exact answers to bad requests, and `test/discord-edges.test.ts` the mock to them. Runs nightly

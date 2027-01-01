@@ -49,6 +49,7 @@
     "prepack": "npm run build",
     "prepublishOnly": "npm run typecheck && npm run lint && npm run format:check && npm test",
     "test": "vitest run",
+    "test:random": "RANDOM_SEED=new RANDOM_SEQUENCES=3000 vitest run test/random-actions.test.ts --disable-console-intercept",
     "coverage:api": "node scripts/api-coverage/run.ts",
     "typecheck": "tsc --noEmit && npm run build && tsc -p test/consumer",
     "lint": "oxlint --deny-warnings",
