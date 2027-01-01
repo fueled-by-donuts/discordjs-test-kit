@@ -335,3 +335,27 @@ it("pages through messages before, after and around one, newest first, 50 unless
   expect(around).toEqual(["32", "31", "30", "29", "28"]);
   expect(aroundLatest).toEqual(["59", "58", "57"]);
 });
+
+it("gives the channel the time of its last pin, until nothing is pinned", async () => {
+  // Arrange
+  const { general, channel, alice } = await start(Permission.PinMessages);
+  const rules = mock.as(alice).sendMessage(general, "rules");
+  const lastPin = async () =>
+    (
+      (await client.rest.get(Routes.channel(general.id))) as {
+        last_pin_timestamp?: string | null;
+      }
+    ).last_pin_timestamp;
+  const never = await lastPin();
+
+  // Act
+  await channel.messages.pin(rules.id);
+  const pinned = await lastPin();
+  const { items } = await channel.messages.fetchPins();
+  await channel.messages.unpin(rules.id);
+
+  // Assert
+  expect(never).toBeUndefined();
+  expect(Date.parse(pinned!)).toBe(items[0]!.pinnedTimestamp);
+  expect(await lastPin()).toBeUndefined();
+});

@@ -7,6 +7,7 @@ import {
   type APIAuditLogEntry,
   type APIChannel,
   type APIMessage,
+  type APITextChannel,
   type RESTPostAPIChannelMessagesBulkDeleteJSONBody,
 } from "discord-api-types/v10";
 import { isVoice } from "./access.js";
@@ -78,12 +79,17 @@ export function registerMessageRoutes(
   const announcePins = (channel: APIChannel) => {
     const guildId = guildIdOf(channel);
     const latest = pinsIn(channel)[0];
+    const at = latest ? pinnedAt.get(latest.id)! : null;
+    // The channel has it too, except with no pin left. Deleting a pinned message sends no
+    // CHANNEL_PINS_UPDATE and leaves it as it was (test guild, 2027-01-01).
+    if (at) Object.assign(channel, { last_pin_timestamp: at });
+    else delete (channel as APITextChannel).last_pin_timestamp;
     gateway.dispatch(
       GatewayDispatchEvents.ChannelPinsUpdate,
       {
         ...(guildId ? { guild_id: guildId } : {}),
         channel_id: channel.id,
-        last_pin_timestamp: latest ? pinnedAt.get(latest.id)! : null,
+        last_pin_timestamp: at,
       },
       guildId ? GatewayIntentBits.Guilds : GatewayIntentBits.DirectMessages,
     );

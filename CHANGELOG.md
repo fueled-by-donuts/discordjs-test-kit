@@ -32,6 +32,7 @@
 - When the bot defers and goes quiet, the message says it may be waiting on a timer or another service.
 - The kit needs `ws` 8.23.4 or later, which fixes security holes that let a peer crash or stall the server.
 - Listing a server's invites no longer fails the test after a channel with an invite was deleted. The channel's invites go with it.
+- A channel has the time of its last pin (`lastPinTimestamp`) when the bot fetches it.
 - Tested with discord.js 14.29.
 
 ## 0.13.0
