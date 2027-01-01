@@ -486,6 +486,9 @@ export class DiscordState extends EventEmitter<{
         this.deleteChannel(thread.id);
     for (const [webhookId, webhook] of this.webhooks)
       if (webhook.channelId === id) this.webhooks.delete(webhookId);
+    // The test guild answered a deleted channel's invite with 10006, and sent no INVITE_DELETE (2027-01-01).
+    for (const [code, invite] of this.invites)
+      if (invite.channelId === id) this.invites.delete(code);
     this.channels.delete(id);
     this.voiceSessions.delete(id);
     for (const message of this.messages.get(id) ?? [])

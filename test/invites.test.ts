@@ -109,3 +109,26 @@ it("doesn't tell a bot without Manage Channels about invites", async () => {
 
   expect(heard).toBe(false);
 });
+
+it("removes a deleted channel's invites, without telling the bot", async () => {
+  // Arrange
+  const { channel, cachedGuild } = await start(
+    Permission.CreateInstantInvite |
+      Permission.ManageChannels |
+      Permission.ManageGuild,
+  );
+  const invite = await channel.createInvite({ unique: true });
+  const deleted: string[] = [];
+  client.on(Events.InviteDelete, ({ code }) => deleted.push(code));
+
+  // Act
+  await channel.delete();
+
+  // Assert
+  expect((await cachedGuild.invites.fetch()).size).toBe(0);
+  await expect(client.fetchInvite(invite.code)).rejects.toMatchObject({
+    code: 10006,
+  });
+  expect(deleted).toEqual([]);
+  mock.assertNoUnhandledRequests();
+});
