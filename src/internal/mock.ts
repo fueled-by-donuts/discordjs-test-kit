@@ -2,6 +2,7 @@ import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { EventEmitter } from "node:events";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { isDeepStrictEqual } from "node:util";
 import {
   ApplicationCommandPermissionType,
   AuditLogEvent,
@@ -961,6 +962,10 @@ export class DiscordMock {
       changes,
       reason: by.reason,
     });
+    this.announceGuild(guild);
+  }
+
+  private announceGuild(guild: GuildRecord) {
     if (this.state.botIn(guild.id))
       this.gateway.dispatch(
         GatewayDispatchEvents.GuildUpdate,
@@ -1189,7 +1194,11 @@ export class DiscordMock {
     for (const event of [...this.state.scheduledEvents.values()])
       if (event.channel_id === channel.id)
         this.state.deleteScheduledEvent(event.id);
+    const settings = guild && { ...guild.settings };
     this.state.deleteChannel(channel.id);
+    // A GUILD_UPDATE comes first when the server's settings named the channel (test guild, 2027-01-01).
+    if (guild && !isDeepStrictEqual(settings, guild.settings))
+      this.announceGuild(guild);
     if (thread)
       this.gateway.dispatch(
         GatewayDispatchEvents.ThreadDelete,

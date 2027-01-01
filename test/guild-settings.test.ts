@@ -251,3 +251,33 @@ it("keeps a Community server's onboarding, and switches it on once enough channe
   ]);
   expect((await cached.fetchOnboarding()).defaultChannels.size).toBe(7);
 });
+
+it("tells the bot the system channel is no longer set when it's deleted, before the channel goes", async () => {
+  // Arrange
+  const discord = await createDiscord();
+  const server = discord.guild("g");
+  const welcome = discord.textChannel(server, "welcome");
+  const bot = new Client({
+    intents: [GatewayIntentBits.Guilds],
+    ...discord.clientOptions,
+  });
+  await discord.start(bot, {
+    permissions: Permission.ManageGuild | Permission.ManageChannels,
+  });
+  const guild = await bot.guilds.cache
+    .get(server.id)!
+    .setSystemChannel(welcome.id);
+  const heard: string[] = [];
+  bot.on(Events.GuildUpdate, (before, after) =>
+    heard.push(`${before.systemChannelId} → ${after.systemChannelId}`),
+  );
+  bot.on(Events.ChannelDelete, ({ id }) => heard.push(`deleted ${id}`));
+
+  // Act
+  await guild.channels.delete(welcome.id);
+
+  // Assert
+  await expect
+    .poll(() => heard)
+    .toEqual([`${welcome.id} → null`, `deleted ${welcome.id}`]);
+});
