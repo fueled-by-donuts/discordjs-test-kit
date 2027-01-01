@@ -35,6 +35,7 @@
 - Listing a server's invites no longer fails the test after a channel with an invite was deleted. The channel's invites go with it.
 - A channel has the time of its last pin (`lastPinTimestamp`) when the bot fetches it.
 - A stage that was live when its channel was deleted is no longer listed to a bot that restarts.
+- A bot that joins a public thread gets the thread with its own membership, as it already did for a private one.
 - Tested with discord.js 14.29.
 
 ## 0.13.0

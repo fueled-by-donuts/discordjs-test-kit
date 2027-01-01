@@ -554,3 +554,34 @@ it("refuses to archive an archived thread again", async () => {
 
   await expect(thread.setArchived(true)).rejects.toMatchObject({ code: 50083 });
 });
+
+it("sends the bot the public thread it joins, with its own membership", async () => {
+  // Arrange
+  const discord = await createDiscord();
+  const server = discord.guild("g");
+  const general = discord.textChannel(server, "general");
+  const alice = discord.member(server, "Alice");
+  const bot = new Client({
+    intents: [GatewayIntentBits.Guilds],
+    ...discord.clientOptions,
+  });
+  await discord.start(bot);
+  const thread = alice.startThread(general, "help");
+  const channel = await bot.channels.fetch(thread.id);
+  if (!channel?.isThread()) throw new Error("no thread");
+  const heard: unknown[] = [];
+  bot.on(Events.Raw, ({ t, d }) =>
+    heard.push([t, d.member?.user_id, d.newly_created]),
+  );
+
+  // Act
+  await channel.join();
+
+  // Assert
+  await expect
+    .poll(() => heard)
+    .toEqual([
+      ["THREAD_MEMBERS_UPDATE", undefined, undefined],
+      ["THREAD_CREATE", bot.user!.id, undefined],
+    ]);
+});

@@ -773,12 +773,14 @@ export function announceMembers(
   const member = guild.members.get(userId);
   // gateway-events#thread-create: "When being added to an existing private thread, includes a thread
   // member object". It's how the bot learns of a thread it couldn't see.
-  if (change.added === bot && thread.type === ChannelType.PrivateThread)
+  const announceJoined = () =>
     gateway.dispatch(
       GatewayDispatchEvents.ThreadCreate,
       { ...thread, member: state.threadMember(thread.id, bot) },
       GatewayIntentBits.Guilds,
     );
+  const isPrivate = thread.type === ChannelType.PrivateThread;
+  if (change.added === bot && isPrivate) announceJoined();
   gateway.dispatch(
     GatewayDispatchEvents.ThreadMembersUpdate,
     {
@@ -799,6 +801,8 @@ export function announceMembers(
     },
     userId === bot ? GatewayIntentBits.Guilds : GatewayIntentBits.GuildMembers,
   );
+  // The test guild sent one for a public thread too, after the update (2027-01-01).
+  if (change.added === bot && !isPrivate) announceJoined();
 }
 
 /**
