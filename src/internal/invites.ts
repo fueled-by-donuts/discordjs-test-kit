@@ -11,7 +11,12 @@ import { auditChange, inviteFacts, reasonOf, type AuditedBy } from "./audit.js";
 import { registerInviteTargetRoutes, targetsIn } from "./invite-targets.js";
 import { formError, outOfRange } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
-import { computePermissions, featuresOf, Permission } from "./payloads.js";
+import {
+  BOOSTS,
+  computePermissions,
+  featuresOf,
+  Permission,
+} from "./payloads.js";
 import { respond, type RestHandler } from "./rest.js";
 import type { DiscordState, InviteRecord } from "./state.js";
 
@@ -60,7 +65,7 @@ export function invitePayload(
       verification_level: 0,
       vanity_url_code: null,
       nsfw_level: 0,
-      premium_subscription_count: 0,
+      premium_subscription_count: BOOSTS[guild.boostLevel],
     },
     channel: {
       id: channel.id,

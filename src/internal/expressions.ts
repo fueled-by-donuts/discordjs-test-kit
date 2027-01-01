@@ -455,11 +455,13 @@ export function registerExpressionRoutes(
       if (refused) return refused;
       const animated = isAnimated(body.image);
       if (full(guild, "emoji", animated))
-        return respond.error(
-          400,
-          30008,
-          `Maximum number of emojis reached (${EMOJI_LIMIT})`,
-        );
+        return guild.boostLevel
+          ? rest.gap("more emojis than a server without boosts has")
+          : respond.error(
+              400,
+              30008,
+              `Maximum number of emojis reached (${EMOJI_LIMIT})`,
+            );
       const id = add(mock, guild, bot(), "emoji", body.name as string, {
         animated,
         roles: rolesOf(guild, body.roles),
@@ -560,11 +562,13 @@ export function registerExpressionRoutes(
       if (file.data.byteLength > 500 * 1024)
         return rest.gap("a sticker over 500 KiB");
       if (full(guild, "sticker", false))
-        return respond.error(
-          400,
-          30039,
-          `Maximum number of stickers reached (${STICKER_LIMIT})`,
-        );
+        return guild.boostLevel
+          ? rest.gap("more stickers than a server without boosts has")
+          : respond.error(
+              400,
+              30039,
+              `Maximum number of stickers reached (${STICKER_LIMIT})`,
+            );
       const id = add(mock, guild, bot(), "sticker", body.name as string, {
         description: (body.description as string) || null,
         tags: body.tags as string,

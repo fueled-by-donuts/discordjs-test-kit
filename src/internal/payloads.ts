@@ -77,6 +77,9 @@ export const featuresOf = (guild: GuildRecord): GuildFeature[] => [
   ...(guild.welcomeScreen?.enabled ? [GuildFeature.WelcomeScreenEnabled] : []),
 ];
 
+/** The boosts each level takes, which the docs don't say: inferred, not checked. */
+export const BOOSTS = [0, 2, 7, 14] as const;
+
 /** The guild object (resources/guild#guild-object), as REST answers it. */
 export function guildPayload(guild: GuildRecord) {
   return {
@@ -99,8 +102,8 @@ export function guildPayload(guild: GuildRecord) {
     vanity_url_code: null,
     banner: null,
     // The rest is what the test guild answered for a server without boosts (2026-12-29).
-    premium_tier: 0,
-    premium_subscription_count: 0,
+    premium_tier: guild.boostLevel,
+    premium_subscription_count: BOOSTS[guild.boostLevel],
     nsfw: false,
     nsfw_level: 0,
     max_members: 25_000_000,

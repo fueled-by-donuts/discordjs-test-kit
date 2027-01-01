@@ -113,6 +113,7 @@ import {
   REQUIRED,
   threadNameError,
   tooLong,
+  type BoostLevel,
   type Fields,
   type Problem,
   notOneOf,
@@ -703,6 +704,7 @@ export class DiscordMock {
       ownerId?: string;
       community?: boolean;
       gradientRoles?: boolean;
+      boostLevel?: BoostLevel;
       shard?: number;
     } = {},
   ) {
@@ -3334,7 +3336,10 @@ export class DiscordMock {
           return formError([{ path: ["name"], ...REQUIRED }]);
         body.name = channelName(body.name, type);
         // A bad field is refused before a missing permission (test guild, 2026-12-29).
-        const invalid = channelEditError({ ...body, type }, { created: true });
+        const invalid = channelEditError(
+          { ...body, type },
+          { created: true, boostLevel: guild.boostLevel },
+        );
         if (invalid) return invalid;
         const known = [
           "name",
@@ -3499,7 +3504,10 @@ export class DiscordMock {
         const invalid =
           body.name === null
             ? formError([{ path: ["name"], ...REQUIRED }])
-            : (channelEditError({ ...body, type: channel.type }) ??
+            : (channelEditError(
+                { ...body, type: channel.type },
+                { boostLevel: guild.boostLevel },
+              ) ??
               (body.type !== undefined &&
               body.type !== channel.type &&
               channel.type === ChannelType.GuildText &&

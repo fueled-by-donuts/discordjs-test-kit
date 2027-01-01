@@ -906,6 +906,9 @@ class Discord {
    * `gradientRoles: true` lets roles there have two colors, or Discord's holographic three, as on a
    * boosted server. Without it Discord refuses them (670006).
    *
+   * `boostLevel: 1`, `2` or `3` is the server's Boost level. Its voice channels can then have a bitrate
+   * of up to 128, 256 or 384 kbps instead of 96.
+   *
    * `shard` is the shard that gets the server and its events, for a bot that runs several, counted
    * from 0. Without it the server's id decides, as on Discord, and two servers made in the same
    * millisecond land on the same shard. It works with up to 16 shards, or with the number
@@ -913,6 +916,7 @@ class Discord {
    * @example const server = discord.guild("SIN");
    * @example const server = discord.guild("SIN", { community: true });
    * @example const boosted = discord.guild("Boosted", { gradientRoles: true });
+   * @example const studio = discord.guild("Studio", { boostLevel: 2 });
    * @example const second = discord.guild("Second", { shard: 1 });
    */
   guild<const G extends string>(
@@ -920,6 +924,7 @@ class Discord {
     options: {
       community?: boolean;
       gradientRoles?: boolean;
+      boostLevel?: 1 | 2 | 3;
       shard?: number;
     } = {},
   ): Guild<G> {

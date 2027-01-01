@@ -349,6 +349,12 @@ export const notInEnum = (
   message: `Value "${value}" is not a valid enum value.`,
 });
 
+export type BoostLevel = 0 | 1 | 2 | 3;
+// resources/channel#modify-channel: "normal servers can set bitrate up to 96000, servers with Boost
+// level 1 can set up to 128000, [...] level 2 can set up to 256000, and [...] level 3 [...] 384000".
+// What a boosted server refuses past its own limit is inferred from the unboosted one.
+const MAX_BITRATE = [96_000, 128_000, 256_000, 384_000] as const;
+
 // resources/channel#modify-channel-json-params-guild-channel: name 1-100 characters, topic 0-1024
 // (4096 in a forum, and on any channel when it's created: test guild, 2026-12-29), rate_limit_per_user
 // 0-21600. Field codes as the test guild answered (2026-12-29).
@@ -370,9 +376,12 @@ export function channelEditError(
   },
   {
     created = false,
+    boostLevel = 0,
     at = [],
   }: {
     created?: boolean;
+    /** The server's Boost level, which raises the bitrate a voice channel can have. */
+    boostLevel?: BoostLevel;
     /** Where the channel is in the request, when it holds several. */
     at?: number[];
   } = {},
@@ -426,8 +435,8 @@ export function channelEditError(
         ...overwriteProblems(["permission_overwrites", i], overwrite ?? {}),
       );
   // Create Guild Channel and Modify Channel: "the user limit of the voice or stage channel, max of 99
-  // for voice channels and 10,000 for stage channels", "the bitrate (in bits); min 8000", up to 96000
-  // in a server without boosts and 64000 in a stage. Discord takes no position below 0.
+  // for voice channels and 10,000 for stage channels", "the bitrate (in bits); min 8000", with a
+  // maximum by Boost level, and 64000 in a stage. Discord takes no position below 0.
   const isStage = body.type === ChannelType.GuildStageVoice;
   const range = (field: keyof typeof body, min: number, max = 2 ** 31 - 1) =>
     problems.push(
@@ -435,7 +444,7 @@ export function channelEditError(
     );
   range("position", 0);
   range("user_limit", 0, isStage ? 10_000 : 99);
-  range("bitrate", 8000, isStage ? 64_000 : 96_000);
+  range("bitrate", 8000, isStage ? 64_000 : MAX_BITRATE[boostLevel]);
   range("video_quality_mode", 1, 2);
   // A region Discord doesn't have got 50035 from the test guild (2026-12-27).
   if (body.rtc_region != null && !isVoiceRegion(body.rtc_region))

@@ -146,7 +146,7 @@ Sending, editing, replying and following up over a limit gets 400 with 50035. A 
 - Moving a role above the bot's highest: 400 with 50013 (checked nightly).
 - Members with Manage Roles give, remove, edit and move roles below their own highest.
 - A role with two colors takes a server with gradient roles (`discord.guild(name, { gradientRoles: true })`). Otherwise 670006 (checked nightly). Three colors are supported only with Discord's holographic values.
-- Role icons are not supported.
+- Role icons are not supported. A server without boosts refuses them with 50101.
 
 ## Channel overwrites
 
@@ -326,7 +326,7 @@ The bot searches a server's messages (`GET /guilds/:id/messages/search`). What a
   - the position, from 0
   - the category
   - a voice channel's user limit, up to 99, or 10,000 on a stage
-  - a voice channel's bitrate, 8,000 to 96,000, or up to 64,000 on a stage
+  - a voice channel's bitrate, 8,000 to 96,000, or up to 64,000 on a stage. A server with `boostLevel: 1`, `2` or `3` goes up to 128,000, 256,000 or 384,000
   - a voice channel's region and video quality
   - overwrites and `lock_permissions`
 - Overwrites also need Manage Roles, and only change permissions the bot holds in the server or the category. `lock_permissions` alone doesn't need Manage Roles.

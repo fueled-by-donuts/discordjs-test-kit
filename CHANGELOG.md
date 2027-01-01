@@ -11,6 +11,7 @@
 - `alice.select(settings, { row: 2, pick: mutedRole })` picks in one of several menus that offer the same, such as two role menus in a settings panel. No test could do it before.
 - A member can post stickers: `alice.post(channel, { stickers: [mod.addSticker("wave")] })`.
 - `discord.linkPreview("https://example.com/post/1", { title: "My cat" })`: the preview Discord shows under a message with that link, a moment after it's sent. Link-fixing bots wait for it, and a bot that logs edits hears it as a `messageUpdate` that changes no text.
+- `discord.guild(name, { boostLevel: 2 })` makes a boosted server, whose voice channels can have the bitrate Discord allows at that level. A bot that asked for 256 kbps was always refused.
 - Another bot, made with `bot: true`, can post buttons and containers (`components`), and edit its embeds and components: `statusBot.editMessage(alert, { embeds })`.
 
 ### May fail tests that passed

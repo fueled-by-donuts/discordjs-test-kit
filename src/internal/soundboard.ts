@@ -157,11 +157,13 @@ export function registerSoundboardRoutes(
       if (!DECODABLE.test(audio.toString("latin1")))
         return respond.error(400, 50110, "The provided file is invalid.");
       if (guild.soundboardSounds.size >= SOUND_LIMIT)
-        return respond.error(
-          400,
-          RESTJSONErrorCodes.MaximumNumberOfSoundboardSoundsReached,
-          `Maximum number of soundboard sounds reached (${SOUND_LIMIT})`,
-        );
+        return guild.boostLevel
+          ? rest.gap("more sounds than a server without boosts has")
+          : respond.error(
+              400,
+              RESTJSONErrorCodes.MaximumNumberOfSoundboardSoundsReached,
+              `Maximum number of soundboard sounds reached (${SOUND_LIMIT})`,
+            );
       const id = snowflake();
       guild.soundboardSounds.set(id, {
         sound_id: id,

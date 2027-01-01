@@ -47,6 +47,7 @@ import {
 import { channelName } from "./channel-names.js";
 import { childrenOf } from "./component-tree.js";
 import { emojiKey } from "./emojis.js";
+import type { BoostLevel } from "./limits.js";
 import type {
   EntitlementRecord,
   SkuRecord,
@@ -193,6 +194,8 @@ export interface GuildRecord {
   community: boolean;
   /** Has the ENHANCED_ROLE_COLORS feature, which a role with several colors takes. */
   gradientRoles: boolean;
+  /** Its premium_tier: resources/guild#guild-object-premium-tier. */
+  boostLevel: BoostLevel;
   roles: Map<string, APIRole>;
   members: Map<string, APIGuildMember>;
   bans: Map<string, APIBan>;
@@ -357,6 +360,7 @@ export class DiscordState extends EventEmitter<{
     ownerId?: string;
     community?: boolean;
     gradientRoles?: boolean;
+    boostLevel?: BoostLevel;
   }): GuildRecord {
     const id = input.id ?? snowflake();
     // Every role is copied from @everyone. Discord sends `description` on roles (the contract run
@@ -381,6 +385,7 @@ export class DiscordState extends EventEmitter<{
       name: input.name,
       community: input.community ?? false,
       gradientRoles: input.gradientRoles ?? false,
+      boostLevel: input.boostLevel ?? 0,
       // Never the bot by default: owners bypass every permission check, which would hide permission bugs.
       ownerId:
         input.ownerId ??

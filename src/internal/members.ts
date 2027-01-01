@@ -69,7 +69,7 @@ const roleProblems = ({
 ];
 
 /**
- * An icon takes a server with ROLE_ICONS, which no server here has, and a second or third color one with
+ * An icon takes a server with ROLE_ICONS, which one without boosts never has, and a second or third color one with
  * ENHANCED_ROLE_COLORS (discord-api-docs topics/permissions#role-object-role-colors-object).
  */
 const roleExtras = (
@@ -77,6 +77,8 @@ const roleExtras = (
   guild: GuildRecord,
   { icon, unicode_emoji, colors }: Record<string, unknown>,
 ) => {
+  if ((icon || unicode_emoji) && guild.boostLevel)
+    return mock.rest.gap("a role's icon");
   if (icon || unicode_emoji)
     return respond.error(
       403,
