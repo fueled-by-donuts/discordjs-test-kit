@@ -489,6 +489,8 @@ export class DiscordState extends EventEmitter<{
     // The test guild answered a deleted channel's invite with 10006, and sent no INVITE_DELETE (2027-01-01).
     for (const [code, invite] of this.invites)
       if (invite.channelId === id) this.invites.delete(code);
+    // Inferred, not checked, and so is that no STAGE_INSTANCE_DELETE comes: the test guild has no stages.
+    this.stageInstances.delete(id);
     this.channels.delete(id);
     this.voiceSessions.delete(id);
     for (const message of this.messages.get(id) ?? [])

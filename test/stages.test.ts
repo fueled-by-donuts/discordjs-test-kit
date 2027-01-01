@@ -60,7 +60,7 @@ async function botOnStage(permissions: bigint) {
   });
   await discord.start(client, { permissions });
   const guild = client.guilds.cache.get(server.id)!;
-  return { client, guild, townHall };
+  return { discord, server, client, guild, townHall };
 }
 
 it("opens a stage as its moderator, and hears it open", async () => {
@@ -194,4 +194,25 @@ it("raises the bot's own hand on stage with Request to Speak", async () => {
   // Assert
   const [, after] = (await raised) as [unknown, VoiceState];
   expect(after.requestToSpeakTimestamp).not.toBeNull();
+});
+
+it("leaves no stage behind when its channel is deleted, for a bot that restarts", async () => {
+  // Arrange
+  const { discord, server, townHall, client } = await botOnStage(MODERATOR);
+  const mod = discord.member(server, "mod", { permissions: MODERATOR });
+  mod.startStage(townHall, "Q&A");
+  mod.deleteChannel(townHall);
+  const again = new Client({
+    intents: [GatewayIntentBits.Guilds],
+    ...discord.clientOptions,
+  });
+  const ready = once(again, Events.ClientReady);
+
+  // Act
+  await again.login(client.token!);
+  await ready;
+
+  // Assert
+  expect(again.guilds.cache.get(server.id)!.stageInstances.cache.size).toBe(0);
+  await again.destroy();
 });
