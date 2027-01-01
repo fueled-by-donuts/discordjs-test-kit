@@ -137,7 +137,7 @@ Sending, editing, replying and following up over a limit gets 400 with 50035. A 
 
 ## Roles
 
-- The bot creates, edits and deletes roles with Manage Roles, only below its highest role, and only with permissions it holds. Each sends a `GUILD_ROLE_*` event.
+- The bot creates, edits and deletes roles with Manage Roles, only below its highest role, and only with permissions it holds. Each sends a `GUILD_ROLE_*` event. Before a deletion's, `GUILD_MEMBER_UPDATE` comes for each member who had the role (with `GUILD_MEMBERS`; the bot's own comes without it).
 - Giving someone @everyone: 10011.
 - The role that holds the bot's `permissions` is its own (`guild.roles.botRoleFor(client.user)`). Nobody can give it or take it: 50013.
 - A new role takes position 1, and the others keep theirs (checked nightly).
@@ -304,7 +304,7 @@ The bot searches a server's messages (`GET /guilds/:id/messages/search`). What a
 - It skips unknown ids.
 - Messages over two weeks old: 50034.
 - A duplicate id: 50035.
-- It sends one `MESSAGE_DELETE_BULK`.
+- It sends one `MESSAGE_DELETE_BULK`, which reaches the bot after `bulkDelete()` has resolved. After any other request made on its own, the event comes first.
 - Editing one of Discord's notices, such as "pinned a message", or a poll's result: 50021. So is deleting "renamed the thread" or the message a thread starts with, but a "pinned a message" notice can be deleted.
 - In a DM, the bot deletes only its own messages. Another user's is 50003 (inferred).
 

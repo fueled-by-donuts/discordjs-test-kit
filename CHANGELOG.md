@@ -27,6 +27,8 @@
 - The bot hears `guildUpdate` when the system channel, or another channel the server's settings name, is deleted.
 - The bot hears nothing of a scheduled event in a voice channel it can't see.
 - A reply shows the message it answers as it is now, and `null` once that's deleted. It kept the old copy, and editing the reply put that copy back in the bot's cache.
+- `bulkDelete()` resolves before the bot gets `messageDeleteBulk`, as on the test server, 43 times out of 43. The kit sent the event first. A test that reads what the bot does on that event right after the bulk delete has to wait for it, for instance with `discord.waitForMessage`.
+- When a role is deleted, the bot first gets `guildMemberUpdate` for each member who had it (with the GuildMembers intent), so `role.members` is empty in `roleDelete`. The kit sent `roleDelete` only.
 
 ### Fixed
 
