@@ -12,6 +12,7 @@ import {
   type RESTPutAPIGuildBanJSONBody,
 } from "discord-api-types/v10";
 import { change, reasonOf, recordAudit } from "./audit.js";
+import { watchProfile } from "./automod.js";
 import { pictureFrom } from "./images.js";
 import {
   badLength,
@@ -387,7 +388,10 @@ export function registerMemberRoutes(
           : [];
       const reason = reasonOf(req);
 
-      if ("nick" in body) member.nick = (body.nick as string | null) || null;
+      if ("nick" in body) {
+        member.nick = (body.nick as string | null) || null;
+        watchProfile(mock, guild, member);
+      }
       if ("flags" in body) member.flags = Number(body.flags ?? 0);
       if ("bio" in body) guild.botBio = String(body.bio ?? "");
       const pictures = member as {
@@ -503,6 +507,7 @@ export function registerMemberRoutes(
           reason: reasonOf(req),
         });
       member.nick = nick;
+      watchProfile(mock, guild, member);
       mock.announceMember(guild, member);
       return respond.json(ownMember(guild));
     }),

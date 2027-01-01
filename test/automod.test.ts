@@ -484,3 +484,61 @@ it("takes a regex with an escaped backslash before a digit, and none with a back
     "AUTO_MODERATION_REGEX_SYNTAX",
   );
 });
+
+/** A rule on members' names, the kind with Discord's "quarantine" action. */
+const nameRule = {
+  enabled: true,
+  name: "No rude names",
+  eventType: AutoModerationRuleEventType.MemberUpdate,
+  triggerType: AutoModerationRuleTriggerType.MemberProfile,
+  triggerMetadata: { keywordFilter: ["*rude*"] },
+  actions: [{ type: AutoModerationActionType.BlockMemberInteraction }],
+};
+
+it("keeps a rule on members' names in a Community server, one at a time", async () => {
+  const guild = mock.createGuild("g", { community: true });
+  mock.grantBot(Permission.ManageGuild | Permission.ModerateMembers);
+  await login([GatewayIntentBits.Guilds]);
+  const rules = client.guilds.cache.get(guild.id)!.autoModerationRules;
+
+  const rule = await rules.create(nameRule);
+
+  expect(rule.triggerMetadata.keywordFilter).toEqual(["*rude*"]);
+  expect((await rules.fetch()).map((r) => r.name)).toEqual(["No rude names"]);
+  await expect(rules.create(nameRule)).rejects.toThrow(
+    "Maximum number of rules with trigger type 6 is 1",
+  );
+  await expect(
+    rule.edit({ eventType: AutoModerationRuleEventType.MessageSend }),
+  ).rejects.toThrow("Event type 1 is not permitted");
+});
+
+// The test guild's answers of 2027-01-01 (workflow run 53099014038): it isn't a Community server.
+it("refuses a rule on members' names where there's no Community", async () => {
+  const { guild } = world();
+  mock.grantBot(Permission.ManageGuild | Permission.ModerateMembers);
+  await login([GatewayIntentBits.Guilds]);
+  const rules = client.guilds.cache.get(guild.id)!.autoModerationRules;
+
+  await expect(rules.create(nameRule)).rejects.toMatchObject({ code: 50001 });
+  const { triggerMetadata: _, ...bare } = nameRule;
+  await expect(rules.create(bare)).rejects.toMatchObject({ code: 50035 });
+});
+
+it("says what it can't do when a member takes a name the bot's rule matches", async () => {
+  const guild = mock.createGuild("g", { community: true });
+  mock.grantBot(Permission.ManageGuild | Permission.ModerateMembers);
+  await login([GatewayIntentBits.Guilds]);
+  const rules = client.guilds.cache.get(guild.id)!.autoModerationRules;
+  await rules.create(nameRule);
+  const alice = mock.createUser("alice");
+  mock.addMember(guild, alice);
+  mock.setNickname(guild, alice, "Ally");
+  mock.assertNoUnhandledRequests();
+
+  mock.setNickname(guild, alice, "RudeAlly");
+
+  expect(() => mock.assertNoUnhandledRequests()).toThrow(
+    'what AutoMod does to alice, whose name the rule "No rude names" matches',
+  );
+});

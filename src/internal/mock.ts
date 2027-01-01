@@ -65,7 +65,11 @@ import {
   registerAuditLogRoutes,
   type AuditedBy,
 } from "./audit.js";
-import { moderateMessage, registerAutoModRoutes } from "./automod.js";
+import {
+  moderateMessage,
+  registerAutoModRoutes,
+  watchProfile,
+} from "./automod.js";
 import { canTrustCertificates } from "./certificate.js";
 import { channelName } from "./channel-names.js";
 import { now as botNow, skip } from "./clock.js";
@@ -850,6 +854,7 @@ export class DiscordMock {
 
   addMember(guild: GuildRecord, user: APIUser, opts: Joining = {}) {
     const member = this.state.addMember(guild.id, user.id, opts);
+    watchProfile(this, guild, member);
     this.gateway.dispatch(
       GatewayDispatchEvents.GuildMemberAdd,
       { ...member, guild_id: guild.id },
@@ -903,6 +908,7 @@ export class DiscordMock {
         `discordjs-test-kit: ${user.username} isn't a member of ${guild.name}`,
       );
     member.nick = nick;
+    watchProfile(this, guild, member);
     this.announceMember(guild, member);
   }
 
@@ -931,7 +937,9 @@ export class DiscordMock {
     user.global_name = name;
     for (const guild of this.state.guilds.values()) {
       const member = guild.members.get(user.id);
-      if (member) this.announceMember(guild, member);
+      if (!member) continue;
+      watchProfile(this, guild, member);
+      this.announceMember(guild, member);
     }
   }
 

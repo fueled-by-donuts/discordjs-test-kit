@@ -548,7 +548,8 @@ These were measured on a real server.
 - These answer 50035: a rule without 1 to 5 actions, a regex Rust can't compile, such as one with look-around or a backreference, a mention limit over 50, an exempt role or channel that doesn't exist, a second rule of a kind that allows one, and a field over its limit.
 - `SPAM` and `KEYWORD_PRESET` rules are kept and listed, but never block anything. Discord doesn't publish its word lists.
 - Rule changes send `AUTO_MODERATION_RULE_*`, with audit log entries 140 to 142, only to a bot with Manage Server.
-- `MEMBER_PROFILE` rules, `BLOCK_MEMBER_INTERACTION` and a few parts of Rust's regexes, such as `(?x)` and `[a&&b]`, are not supported.
+- `MEMBER_PROFILE` rules, the ones on members' names, need a Community server: 50001. They're kept and listed. What Discord does to a member whose name matches is not supported, and fails the test.
+- A few parts of Rust's regexes, such as `(?x)` and `[a&&b]`, are not supported.
 
 ### What they block
 

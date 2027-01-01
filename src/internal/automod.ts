@@ -11,6 +11,7 @@ import {
   type APIAutoModerationAction,
   type APIAutoModerationRule,
   type APIChannel,
+  type APIGuildMember,
   type APIUser,
 } from "discord-api-types/v10";
 import { reasonOf, recordAudit } from "./audit.js";
@@ -45,8 +46,11 @@ import type { GuildRecord } from "./state.js";
 // Modelled: KEYWORD and MENTION_SPAM rules on messages members send, with BLOCK_MESSAGE,
 // SEND_ALERT_MESSAGE and TIMEOUT. SPAM and KEYWORD_PRESET rules are kept and answered as the test
 // guild did on 2026-12-29, but no message trips one: Discord publishes neither its word lists nor
-// what it counts as spam. MEMBER_PROFILE rules are a Gap, and members editing messages isn't
-// modelled. Nobody is exempt beyond the rule's exempt roles and channels; whether Discord exempts
+// what it counts as spam. MEMBER_PROFILE rules are kept too, on a Community server: docs.discord.food
+// calls them USER_PROFILE ("when a user's profile contains words", on a join or a profile update).
+// What Discord does to a member whose name matches isn't modelled, so such a name is a Gap. The test
+// guild isn't a Community server and refused the rule (2027-01-01); that a Community server takes it
+// comes from the docs, not checked. Members editing messages isn't modelled. Nobody is exempt beyond the rule's exempt roles and channels; whether Discord exempts
 // admins is undocumented (inferred, not checked).
 
 type Rule = APIAutoModerationRule;
@@ -57,6 +61,7 @@ const MAX_PER_GUILD: Partial<Record<AutoModerationRuleTriggerType, number>> = {
   [AutoModerationRuleTriggerType.Spam]: 1,
   [AutoModerationRuleTriggerType.KeywordPreset]: 1,
   [AutoModerationRuleTriggerType.MentionSpam]: 1,
+  [AutoModerationRuleTriggerType.MemberProfile]: 1,
 };
 
 /** The trigger metadata Discord stores for a rule of each type, before what the bot sent. */
@@ -75,6 +80,11 @@ const METADATA: Partial<
   [AutoModerationRuleTriggerType.MentionSpam]: {
     mention_total_limit: 0,
     mention_raid_protection_enabled: false,
+  },
+  [AutoModerationRuleTriggerType.MemberProfile]: {
+    keyword_filter: [],
+    regex_patterns: [],
+    allow_list: [],
   },
 };
 
@@ -174,6 +184,25 @@ function keywordMatch(rule: Rule, content: string) {
       return { keyword: pattern, matched: found };
   }
   return undefined;
+}
+
+/** A Gap when one of the guild's MEMBER_PROFILE rules matches the names `member` now has there. */
+export function watchProfile(
+  mock: DiscordMock,
+  guild: GuildRecord,
+  member: APIGuildMember,
+) {
+  const names = [member.nick, member.user.global_name, member.user.username];
+  for (const rule of rulesIn(mock, guild.id))
+    if (
+      rule.enabled &&
+      rule.trigger_type === AutoModerationRuleTriggerType.MemberProfile &&
+      !rule.exempt_roles.some((id) => member.roles.includes(id)) &&
+      names.some((name) => name && keywordMatch(rule, name))
+    )
+      mock.rest.gap(
+        `what AutoMod does to ${member.user.username}, whose name the rule "${rule.name}" matches`,
+      );
 }
 
 /** MENTION_SPAM: more unique user and role mentions than mention_total_limit. */
@@ -447,11 +476,20 @@ function invalid(
           message: "Alert channel type not allowed",
         });
     }
-    if (action.type === AutoModerationActionType.Timeout) {
-      const seconds = action.metadata?.duration_seconds ?? 0;
+    if (action.type === AutoModerationActionType.Timeout)
       problems.push(
-        ...outOfRange([...path, "duration_seconds"], seconds, 0, 2419200),
+        ...outOfRange(
+          [...path, "duration_seconds"],
+          action.metadata?.duration_seconds ?? 0,
+          0,
+          2419200,
+        ),
       );
+    // docs.discord.food: BLOCK_MEMBER_INTERACTION needs MODERATE_MEMBERS too.
+    if (
+      action.type === AutoModerationActionType.Timeout ||
+      action.type === AutoModerationActionType.BlockMemberInteraction
+    ) {
       if (
         !(
           computePermissions(mock.state, guild, mock.state.bot.id) &
@@ -485,7 +523,8 @@ function invalid(
 /**
  * What a rule of its type can't have: a TIMEOUT ("can be set up for KEYWORD and MENTION_SPAM"), or the
  * action and the event of a member's profile. The test guild refused the last two on a KEYWORD rule
- * (2026-12-29); on the other types they're inferred.
+ * (2026-12-29); on the other types they're inferred, and so is refusing a profile rule the event and
+ * the message block of the others.
  */
 const disallowed = (
   triggerType: AutoModerationRuleTriggerType,
@@ -493,12 +532,23 @@ const disallowed = (
   /** How Discord counts the rule: after those the guild has. */
   index: number,
 ) => {
-  const timesOut =
-    triggerType === AutoModerationRuleTriggerType.Keyword ||
-    triggerType === AutoModerationRuleTriggerType.MentionSpam;
+  const profile = triggerType === AutoModerationRuleTriggerType.MemberProfile;
+  const event = profile
+    ? AutoModerationRuleEventType.MemberUpdate
+    : AutoModerationRuleEventType.MessageSend;
+  const actions = [
+    AutoModerationActionType.SendAlertMessage,
+    profile
+      ? AutoModerationActionType.BlockMemberInteraction
+      : AutoModerationActionType.BlockMessage,
+    ...(triggerType === AutoModerationRuleTriggerType.Keyword ||
+    triggerType === AutoModerationRuleTriggerType.MentionSpam
+      ? [AutoModerationActionType.Timeout]
+      : []),
+  ];
   const path = ["rules", index];
   return formError([
-    ...(body.event_type === AutoModerationRuleEventType.MemberUpdate
+    ...(body.event_type !== undefined && body.event_type !== event
       ? [
           {
             path,
@@ -508,11 +558,7 @@ const disallowed = (
         ]
       : []),
     ...(body.actions ?? [])
-      .filter(
-        ({ type }) =>
-          type === AutoModerationActionType.BlockMemberInteraction ||
-          (type === AutoModerationActionType.Timeout && !timesOut),
-      )
+      .filter(({ type }) => !actions.includes(type))
       .map(({ type }) => ({
         path,
         code: "AUTO_MODERATION_ACTION_TYPE_DISALLOWED",
@@ -590,11 +636,16 @@ export function registerAutoModRoutes(
       if (missing) return missing;
       const problem = invalid(mock, guild, body, body.trigger_type);
       if (problem) return problem;
+      const profile =
+        body.trigger_type === AutoModerationRuleTriggerType.MemberProfile;
       if (
-        body.trigger_type === AutoModerationRuleTriggerType.KeywordPreset &&
+        (profile ||
+          body.trigger_type === AutoModerationRuleTriggerType.KeywordPreset) &&
         !body.trigger_metadata
       )
         return formError([{ path: ["trigger_metadata"], ...REQUIRED }]);
+      // Only for a Community server: the test guild answered this once the body was right.
+      if (profile && !guild.community) return respond.missingAccess();
       const rules = rulesIn(mock, guild.id);
       const max = MAX_PER_GUILD[body.trigger_type]!;
       if (
