@@ -10,6 +10,7 @@ import {
   type GuildScheduledEventRecurrenceRuleOptions,
 } from "discord.js";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { createDiscord } from "../src/index.js";
 import { createDiscordMock, type DiscordMock } from "../src/internal/mock.js";
 import { Permission } from "../src/internal/payloads.js";
 import {
@@ -547,4 +548,30 @@ it.each([
 
   // Assert
   await expect(created).rejects.toThrow(why);
+});
+
+it("tells the bot nothing of an event in a voice channel it can't see", async () => {
+  // Arrange
+  const discord = await createDiscord();
+  const server = discord.guild("g");
+  const staff = discord.voiceChannel(server, "staff");
+  const lobby = discord.voiceChannel(server, "lobby");
+  const owner = discord.owner(server);
+  const bot = new Client({
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildScheduledEvents],
+    ...discord.clientOptions,
+  });
+  await discord.start(bot);
+  discord.deny(staff, "bot", Permission.ViewChannel);
+  const heard: unknown[] = [];
+  bot.on(Events.GuildScheduledEventCreate, ({ name }) => heard.push(name));
+  bot.on(Events.GuildScheduledEventDelete, ({ name }) => heard.push(name));
+
+  // Act
+  owner.deleteEvent(owner.createEvent("Staff meeting", staff, start));
+  owner.createEvent("Game night", lobby, start);
+
+  // Assert
+  await expect.poll(() => heard).toContain("Game night");
+  expect(heard).toEqual(["Game night"]);
 });

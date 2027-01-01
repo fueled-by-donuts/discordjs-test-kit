@@ -10,6 +10,7 @@ import {
   ChannelType,
   MessageFlags,
   type APIChannel,
+  type APIGuildScheduledEvent,
   type APIMessage,
   type GatewaySendPayload,
   type GatewayVoiceStateUpdateData,
@@ -556,6 +557,15 @@ export class Gateway {
           sees(state, bot, state.requireChannel(id))
           ? d
           : undefined;
+      }
+      // The test guild sent none of them for an event in a voice channel the bot can't view (2027-01-01).
+      case GatewayDispatchEvents.GuildScheduledEventCreate:
+      case GatewayDispatchEvents.GuildScheduledEventUpdate:
+      case GatewayDispatchEvents.GuildScheduledEventDelete: {
+        const channel = state.channels.get(
+          (d as APIGuildScheduledEvent).channel_id ?? "",
+        );
+        return !channel || sees(state, bot, channel) ? d : undefined;
       }
     }
     if (

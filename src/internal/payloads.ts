@@ -201,8 +201,20 @@ export function guildCreatePayload(
     stage_instances: [...state.stageInstances.values()].filter(
       (stage) => stage.guild_id === guild.id,
     ),
+    // Without those in a channel the bot can't view, which Discord leaves out of the list and sends no
+    // events for. That this one leaves them out too is inferred, not checked.
     guild_scheduled_events: [...state.scheduledEvents.values()].filter(
-      (event) => event.guild_id === guild.id,
+      (event) =>
+        event.guild_id === guild.id &&
+        (!event.channel_id ||
+          (computePermissions(
+            state,
+            guild,
+            state.bot.id,
+            state.requireChannel(event.channel_id),
+          ) &
+            Permission.ViewChannel) !==
+            0n),
     ),
     soundboard_sounds: soundboardSoundsOf(guild),
   };

@@ -125,10 +125,8 @@ function announce(
     | GatewayDispatchEvents.GuildScheduledEventDelete,
   event: APIGuildScheduledEvent,
 ) {
-  // Every bot in the guild with the intent hears it, whatever the event's channel (inferred, not
-  // checked: the docs name no permission for receiving it). Without `creator`: contract run
-  // 45912869868 got none on create, update or delete of the bot's own event; for an event a
-  // user made, inferred.
+  // Without `creator`: contract run 45912869868 got none on create, update or delete of the bot's own
+  // event; for an event a user made, inferred.
   const { creator: _, ...sent } = event;
   mock.gateway.dispatch(t, sent, GatewayIntentBits.GuildScheduledEvents);
 }
