@@ -12,6 +12,7 @@
 - A member can post stickers: `alice.post(channel, { stickers: [mod.addSticker("wave")] })`.
 - `discord.linkPreview("https://example.com/post/1", { title: "My cat" })`: the preview Discord shows under a message with that link, a moment after it's sent. Link-fixing bots wait for it, and a bot that logs edits hears it as a `messageUpdate` that changes no text.
 - `discord.guild(name, { boostLevel: 2 })` makes a boosted server, whose voice channels can have the bitrate Discord allows at that level. A bot that asked for 256 kbps was always refused.
+- The bot can make new members accept the server's rules first (`PATCH /guilds/:id/member-verification`). Members who join after that are `pending` until `alice.acceptRules()`.
 - The bot can set an AutoMod rule on members' names (`MemberProfile`) in a Community server. It's kept and listed; a member who takes a name it matches fails the test, because what Discord does to them isn't supported yet.
 - Another bot, made with `bot: true`, can post buttons and containers (`components`), and edit its embeds and components: `statusBot.editMessage(alert, { embeds })`.
 

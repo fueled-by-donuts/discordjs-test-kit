@@ -1,8 +1,16 @@
 /** Members of a server that makes them accept its rules before they can do anything there. */
 import { once } from "node:events";
-import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
+import {
+  Client,
+  type DiscordAPIError,
+  Events,
+  GatewayIntentBits,
+  GuildFeature,
+  Partials,
+  Routes,
+} from "discord.js";
 import { expect, it } from "vitest";
-import { createDiscord } from "../src/index.js";
+import { createDiscord, Permission } from "../src/index.js";
 
 async function world() {
   const discord = await createDiscord();
@@ -136,4 +144,157 @@ it("lets a bot see how old a new member's account is", async () => {
   await discord.waitForIdle();
 
   expect(ages).toEqual([0, 400]);
+});
+
+const TERMS = {
+  field_type: "TERMS",
+  label: "Read and agree",
+  values: ["Be nice. Really."],
+  required: true,
+};
+
+/** A bot with Manage Server, which sets the server's rules through its REST client. */
+async function rulesBot(permissions = Permission.ManageGuild) {
+  const discord = await createDiscord();
+  const server = discord.guild("g");
+  const general = discord.textChannel(server, "general");
+  const client = new Client({
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
+    ...discord.clientOptions,
+  });
+  await discord.start(client, { permissions });
+  const guild = client.guilds.cache.get(server.id)!;
+  const route = Routes.guildMemberVerification(server.id);
+  type Rules = {
+    version: string;
+    description: string | null;
+    form_fields: { required: boolean }[];
+  };
+  const set = (body: object) =>
+    client.rest.patch(route, { body }) as Promise<Rules>;
+  const get = () => client.rest.get(route) as Promise<Rules>;
+  return { discord, server, general, client, guild, set, get };
+}
+
+// Every answer below is the test guild's of 2027-01-01 (workflow run 53099014038).
+it("lets the bot make new members accept rules first, until it turns that off", async () => {
+  // Arrange
+  const { discord, server, general, client, guild, set, get } =
+    await rulesBot();
+  const gate = GuildFeature.MemberVerificationGateEnabled;
+
+  // Act
+  const answer = await set({
+    enabled: true,
+    description: "Read it.",
+    form_fields: [TERMS],
+  });
+  await discord.waitForIdle();
+  const on = guild.features.includes(gate);
+  const joined = once(client, Events.GuildMemberAdd);
+  const alice = discord.member(server, "Alice");
+  const [member] = await joined;
+
+  // Assert
+  expect(answer).toEqual({
+    version: expect.stringMatching(/\+00:00$/),
+    description: "Read it.",
+    form_fields: [{ ...TERMS, description: null, automations: null }],
+  });
+  expect(await get()).toEqual(answer);
+  expect([on, member.pending]).toEqual([true, true]);
+  expect(() => alice.post(general, { content: "hi" })).toThrow(
+    "before accepting its rules",
+  );
+  await set({ enabled: false });
+  await discord.waitForIdle();
+  expect(guild.features.includes(gate)).toBe(false);
+  alice.post(general, { content: "hi" });
+});
+
+it("changes a rules version with the rules, and not with the description", async () => {
+  // Arrange
+  const { set } = await rulesBot();
+  const first = await set({ form_fields: [TERMS] });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+
+  // Act
+  const same = await set({ form_fields: [TERMS], description: "Read it." });
+  const other = await set({ form_fields: [{ ...TERMS, required: undefined }] });
+
+  // Assert
+  expect([same.version, same.description]).toEqual([first.version, "Read it."]);
+  expect(other.version).not.toBe(first.version);
+  expect(other.form_fields[0]?.required).toBe(false);
+});
+
+it("refuses rules Discord won't take, and a bot without Manage Server", async () => {
+  // Arrange
+  const { set } = await rulesBot();
+  const lone = await rulesBot(Permission.ViewChannel);
+  const errorsOf = (fields: object) =>
+    set({ form_fields: [{ ...TERMS, ...fields }] }).then(
+      () => "taken",
+      (error: DiscordAPIError) =>
+        (error.rawError as { errors?: unknown }).errors,
+    );
+  const nested = (code: string, message: string) => ({
+    _errors: [{ _errors: [{ code, message }] }],
+  });
+
+  // Act
+  const answers = [
+    await errorsOf({ label: undefined }),
+    await errorsOf({ values: [] }),
+    await errorsOf({ values: ["a".repeat(301)] }),
+    await errorsOf({ field_type: "NOPE" }),
+  ];
+
+  // Assert
+  expect(answers).toEqual([
+    {
+      form_fields: {
+        label: nested("BASE_TYPE_REQUIRED", "This field is required"),
+      },
+    },
+    {
+      form_fields: {
+        values: nested(
+          "BASE_TYPE_BAD_LENGTH",
+          "Must be between 1 and 16 in length.",
+        ),
+      },
+    },
+    {
+      form_fields: {
+        values: {
+          _errors: [
+            {
+              0: {
+                _errors: [
+                  {
+                    code: "BASE_TYPE_MAX_LENGTH",
+                    message: "Must be 300 or fewer in length.",
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    },
+    {
+      form_fields: {
+        _errors: [
+          {
+            code: "MEMBER_VERIFICATION_INVALID_FIELD_TYPE",
+            message: "Invalid form field type NOPE.",
+          },
+        ],
+      },
+    },
+  ]);
+  await expect(lone.set({ enabled: true })).rejects.toMatchObject({
+    code: 50013,
+  });
 });

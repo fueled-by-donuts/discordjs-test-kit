@@ -460,8 +460,8 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
    */
   setDisplayName(name: string | null): void;
   /**
-   * Accepts the server's rules, for a member who joined with `acceptedRules: false`. The bot hears
-   * `guildMemberUpdate`, with `pending` now false.
+   * Accepts the server's rules, for a member who joined with `acceptedRules: false`, or after the bot
+   * made new members accept its rules. The bot hears `guildMemberUpdate`, with `pending` now false.
    * @example
    * ```ts
    * const alice = discord.member(server, "Alice", { acceptedRules: false });
@@ -1069,8 +1069,10 @@ class Discord {
     const record = this.g(guild);
     const joining = {
       nick: options.nickname,
-      // A bot never has rules to accept.
-      pending: options.acceptedRules === false && !options.bot,
+      pending:
+        options.acceptedRules === undefined
+          ? undefined
+          : !options.acceptedRules,
     };
     if (options.invite === undefined)
       this.mock.addMember(record, user, joining);

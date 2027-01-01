@@ -75,6 +75,9 @@ export const featuresOf = (guild: GuildRecord): GuildFeature[] => [
   ...(guild.community ? [GuildFeature.Community] : []),
   ...(guild.gradientRoles ? [GuildFeature.EnhancedRoleColors] : []),
   ...(guild.welcomeScreen?.enabled ? [GuildFeature.WelcomeScreenEnabled] : []),
+  ...(guild.screening?.enabled
+    ? [GuildFeature.MemberVerificationGateEnabled]
+    : []),
 ];
 
 /** The boosts each level takes, which the docs don't say: inferred, not checked. */

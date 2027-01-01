@@ -23,6 +23,7 @@ import {
 } from "./payloads.js";
 import { respond, type RestHandler, type RestRequest } from "./rest.js";
 import { isoDate } from "./scheduled-events.js";
+import { editScreening, screeningPayload } from "./screening.js";
 import { snowflake } from "./snowflake.js";
 import type { GuildRecord } from "./state.js";
 
@@ -81,14 +82,6 @@ export function registerGuildSettingsRoutes(
     (computePermissions(state, guildOf(req)!, state.bot.id) &
       Permission.ManageGuild) !==
     0n;
-  /** Refused without Manage Server (50013), a Gap with it. */
-  const needsManageGuild = (what: string) =>
-    authed((req) => {
-      if (!guildOf(req)) return unknownGuild();
-      if (!managesGuild(req)) return respond.missingPermissions();
-      return rest.gap(`${what} with Manage Server`);
-    });
-
   const announce = (guild: GuildRecord) =>
     mock.gateway.dispatch(
       GatewayDispatchEvents.GuildUpdate,
@@ -380,16 +373,24 @@ export function registerGuildSettingsRoutes(
   rest.route(
     "GET",
     "/guilds/:guildId/member-verification",
-    authed((req) =>
-      guildOf(req)
-        ? respond.error(403, 10004, "Unknown Guild")
-        : unknownGuild(),
-    ),
+    authed((req) => {
+      const guild = guildOf(req);
+      if (!guild) return unknownGuild();
+      return guild.screening
+        ? respond.json(screeningPayload(guild.screening))
+        : respond.error(403, 10004, "Unknown Guild");
+    }),
   );
   rest.route(
     "PATCH",
     "/guilds/:guildId/member-verification",
-    needsManageGuild("a member verification change"),
+    authed((req) => {
+      const guild = guildOf(req);
+      if (!guild) return unknownGuild();
+      if (!managesGuild(req)) return respond.missingPermissions();
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      return editScreening(mock, guild, body, () => announce(guild));
+    }),
   );
 
   // Modify Guild Incident Actions: a pause left out ends, and each change fires a Guild Update (test

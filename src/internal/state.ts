@@ -54,6 +54,7 @@ import type {
   SubscriptionRecord,
 } from "./monetization.js";
 import type { Pings } from "./pings.js";
+import type { Screening } from "./screening.js";
 import { snowflake } from "./snowflake.js";
 
 /** A change to a message. `files` replaces its `attachments`, which follow from it. */
@@ -213,6 +214,8 @@ export interface GuildRecord {
   incidents: Incidents | null;
   /** What a new member is shown first, on a Community server that has it. */
   welcomeScreen: WelcomeScreen | undefined;
+  /** The rules new members accept first, once a bot has set some. */
+  screening: Screening | undefined;
   onboarding: Onboarding;
   /** The integration each bot came with, by the bot's id. */
   integrationIds: Map<string, string>;
@@ -399,6 +402,7 @@ export class DiscordState extends EventEmitter<{
       soundboardSounds: new Map(),
       incidents: null,
       welcomeScreen: undefined,
+      screening: undefined,
       onboarding: {
         prompts: [],
         default_channel_ids: [],
@@ -438,14 +442,17 @@ export class DiscordState extends EventEmitter<{
     input: Joining = {},
   ): APIGuildMember {
     const guild = this.requireGuild(guildId);
+    const user = this.requireUser(userId);
     const member: APIGuildMember = {
-      user: this.requireUser(userId),
+      user,
       roles: [],
       joined_at: new Date().toISOString(),
       nick: input.nick ?? null,
       avatar: null,
       banner: null,
-      pending: input.pending ?? false,
+      // "Bot users will always bypass member verification" (docs.discord.food/resources/guild).
+      pending:
+        !user.bot && (input.pending ?? guild.screening?.enabled ?? false),
       premium_since: null,
       communication_disabled_until: null,
       deaf: false,

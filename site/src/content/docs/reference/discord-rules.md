@@ -131,6 +131,7 @@ Sending, editing, replying and following up over a limit gets 400 with 50035. A 
 ### Joining and leaving
 
 - `discord.member(…, { acceptedRules: false })` joins with `pending` true, and can't do anything in the server until `acceptRules()`. That sends `GUILD_MEMBER_UPDATE` with `pending` false. This follows the docs and isn't checked.
+- With Manage Server, the bot can make new members accept rules first (`PATCH /guilds/:id/member-verification`). Members who join after that are `pending` without `acceptedRules: false`. Only rules to agree to (`TERMS`) are supported, not questions staff read the answers to.
 - The bot can leave a server (`DELETE /users/@me/guilds/:id`) or be kicked (`kickBot`). It gets `GUILD_DELETE`, then nothing from that server.
 - Requests about a server the bot left: 50001 (inferred).
 
