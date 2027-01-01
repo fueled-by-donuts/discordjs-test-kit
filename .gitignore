@@ -3,3 +3,4 @@ dist
 contract/report.json
 contract/report-admin.json
 contract/report-edges.json
+contract/report-order-*.json

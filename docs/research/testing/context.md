@@ -41,6 +41,9 @@ rewritten. `check-permissions` avoids that: it judges by crashes and unanswered 
 passes. Both papers stay precise by using only orders that can happen. For the kit, those have to be seen
 on the test guild first. An order nobody saw would be a guess.
 
+Measured since, in [event-order.md](event-order.md): the order varies for 19 of 29 requests, and none of the
+18 trial bots that made them broke in the other one.
+
 ### 3. Random actions, checked against an independent view
 
 - A model and random action sequences found Dropbox briefly deleting a new file and bringing deleted ones
