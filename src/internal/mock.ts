@@ -117,6 +117,7 @@ import {
   type Problem,
   notOneOf,
 } from "./limits.js";
+import { showLinkPreviews, type LinkPreview } from "./link-previews.js";
 import { banUser, kickMember, registerMemberRoutes } from "./members.js";
 import { messageEdit, newMessage } from "./message-body.js";
 import { messageProblems } from "./message-rules.js";
@@ -525,6 +526,8 @@ export class InteractionRun extends EventEmitter<{ change: [] }> {
 
 export class DiscordMock {
   readonly state = new DiscordState();
+  /** What Discord shows under a message for the links a test described, by link. */
+  readonly linkPreviews = new Map<string, LinkPreview>();
   readonly journal = new Journal(this);
   readonly rest = new RestRouter((request) => this.journal.request(request));
   // Real tokens start with the bot's id in base64, and bots such as Needle decode it to find their
@@ -610,6 +613,7 @@ export class DiscordMock {
     this.server.on("upgrade", (req, socket, head) =>
       this.gateway.upgrade(req, socket, head),
     );
+    showLinkPreviews(this);
     this.registerRoutes();
   }
 

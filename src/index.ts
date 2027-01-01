@@ -5,6 +5,7 @@ import {
   ChannelType,
   GatewayIntentBits,
   MessageType,
+  type APIEmbed,
   type APIMessage,
   type APIPartialEmoji,
   type APIUser,
@@ -27,6 +28,7 @@ import {
   uploadExpression,
 } from "./internal/expressions.js";
 import { createInvite } from "./internal/invites.js";
+import { addLinkPreview } from "./internal/link-previews.js";
 import {
   createDiscordMock,
   matches,
@@ -1281,6 +1283,27 @@ class Discord {
       | "consumable",
   ): Sku {
     return handle(createSku(this.mock.state, name, type).id, name);
+  }
+
+  /**
+   * The preview Discord shows under a message that has `link`, in the bot's messages and the members'.
+   * Without one, a link stays bare: the kit opens no page. As on Discord, the first message with the
+   * link goes out without the preview, and the bot hears `messageUpdate` when it's there, with
+   * `editedAt` still null. Later messages have it from the start.
+   * @example
+   * ```ts
+   * discord.linkPreview("https://example.com/post/1", { title: "My cat", description: "Asleep" });
+   * const post = alice.post(general, { content: "look https://example.com/post/1" });
+   * await discord.waitForIdle();
+   * expect(post.embeds[0]?.title).toBe("My cat");
+   * ```
+   */
+  linkPreview(link: string, preview: APIEmbed | { toJSON(): APIEmbed }): void {
+    addLinkPreview(
+      this.mock,
+      link,
+      "toJSON" in preview ? preview.toJSON() : preview,
+    );
   }
 
   /**

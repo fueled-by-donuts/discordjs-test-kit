@@ -118,6 +118,7 @@ it("should record the result when the winner reports", async () => {
 | let a menu or collector time out                 | `await discord.skipTime(60_000)`, then assert                                                                                                       |
 | let a cooldown end, a reminder or a job run      | `await discord.skipTime(60 * 60_000)`: `Date`, `setTimeout`, `setInterval` and node-cron move together                                              |
 | sell premium or credits                          | `const premium = discord.sku("Premium", "server subscription")`, before the bot reads `premium.id` from its settings                                |
+| a link shows its preview                         | `discord.linkPreview("https://example.com/post/1", { title: "My cat" })`, before the post; the first message gets it through `messageUpdate`        |
 | buy, cancel or refund it                         | `alice.buy(premium)`, `alice.cancelSubscription(premium)`, `discord.refund(alice, premium)`                                                         |
 | wait for anything else, or absence               | `await vi.waitFor(() => expect(…).…)`                                                                                                               |
 | expect the bot to crash                          | `await discord.waitForBotError(/already been sent/)`; that error no longer fails the test                                                           |

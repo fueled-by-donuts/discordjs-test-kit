@@ -10,6 +10,7 @@
 - The components Discord released on December 17: overflow menus, collapsibles, color pickers in forms and thumbnail sizes. `alice.click(panel, "Archive")` presses an overflow menu's item by its label, and a form's color picker takes `"#5865F2"`. The kit refused a message that had them.
 - `alice.select(settings, { row: 2, pick: mutedRole })` picks in one of several menus that offer the same, such as two role menus in a settings panel. No test could do it before.
 - A member can post stickers: `alice.post(channel, { stickers: [mod.addSticker("wave")] })`.
+- `discord.linkPreview("https://example.com/post/1", { title: "My cat" })`: the preview Discord shows under a message with that link, a moment after it's sent. Link-fixing bots wait for it, and a bot that logs edits hears it as a `messageUpdate` that changes no text.
 - Another bot, made with `bot: true`, can post buttons and containers (`components`), and edit its embeds and components: `statusBot.editMessage(alert, { embeds })`.
 
 ### May fail tests that passed

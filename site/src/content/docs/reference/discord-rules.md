@@ -233,6 +233,16 @@ Most of this is checked nightly.
 - A reply pings the author it answers, unless `replied_user` is false.
 - An interaction's reply pings only users, unless `allowed_mentions` says otherwise, as documented.
 
+### Link previews
+
+- A link gets a preview only when the test gives it one: `discord.linkPreview("https://example.com/post/1", { title: "My cat" })`. The kit opens no page.
+- The first message with the link goes out without the preview. A moment later the preview comes, with a `MESSAGE_UPDATE` that leaves `edited_timestamp` alone. Later messages have it from the start.
+- An edit that takes the link out takes its preview away. `embeds: []` alone doesn't: the preview comes back.
+- An embed of the message's own takes the preview's place, even once the text is edited.
+- `message.suppressEmbeds(true)` hides the previews, and `false` brings them back.
+- A link in `<angle brackets>`, in `||spoilers||` or in an embed has no preview. That one in `code` has none either is inferred.
+- The author needs Embed Links. That a webhook or an answer to a command doesn't is inferred.
+
 ### Files and stickers
 
 - Sending a file needs Attach Files, in an edit too: 50013.
