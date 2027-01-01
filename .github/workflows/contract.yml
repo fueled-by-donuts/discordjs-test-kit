@@ -11,6 +11,10 @@ on:
         description: "Rewrite contract/baseline.json from this run (download it from the artifact)"
         type: boolean
         default: false
+      event_order:
+        description: "Only measure the order of answers and events, sending each request this many times"
+        type: string
+        default: ""
 
 concurrency:
   group: contract
@@ -19,7 +23,7 @@ concurrency:
 jobs:
   contract:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.event_order && 40 || 15 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,12 +31,13 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run test:contract
+      - run: npx vitest run ${{ inputs.event_order && 'contract/event-order' || 'contract' }}
         env:
           DISCORD_CONTRACT_TOKEN: ${{ secrets.DISCORD_CONTRACT_TOKEN }}
           # The second bot, invited with moderation permissions; its pass is skipped while the secret is unset.
           DISCORD_CONTRACT_ADMIN_TOKEN: ${{ secrets.DISCORD_CONTRACT_ADMIN_TOKEN }}
           DISCORD_CONTRACT_GUILD: "1572343051337342976"
+          EVENT_ORDER: ${{ inputs.event_order }}
           UPDATE_BASELINE: ${{ inputs.update_baseline && '1' || '' }}
       # The test log cuts long output; print the differences (shapes only, no values) whole, so
       # the baseline can be read without downloading the artifact.
@@ -50,4 +55,5 @@ jobs:
             contract/report-admin.json
             contract/baseline-admin.json
             contract/report-edges.json
+            contract/report-order-*.json
           if-no-files-found: ignore

@@ -50,7 +50,7 @@ export const ADMIN_INVITE_PERMISSIONS =
 
 // Beyond what a message bot needs, the intent of every event the scenarios cause, so those
 // dispatches are compared too.
-const INTENTS = [
+export const INTENTS = [
   GatewayIntentBits.Guilds,
   GatewayIntentBits.GuildMessages,
   GatewayIntentBits.MessageContent,
