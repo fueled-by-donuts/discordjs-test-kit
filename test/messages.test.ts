@@ -135,6 +135,31 @@ it("bulk deletes messages, skipping unknown ids, and the bot hears one bulk even
   mock.assertNoUnhandledRequests();
 });
 
+it("answers a bulk delete before the bot hears its event, and a single one after", async () => {
+  // Arrange
+  const { general, channel, alice } = await start(Permission.ManageMessages);
+  const sent = [1, 2, 3].map(() => mock.as(alice).sendMessage(general, "spam"));
+  const order: string[] = [];
+  client.on(Events.MessageDelete, () => order.push("messageDelete"));
+  client.on(Events.MessageBulkDelete, () => order.push("messageDeleteBulk"));
+  const bulk = once(client, Events.MessageBulkDelete);
+
+  // Act
+  await channel.messages.delete(sent[0]!.id);
+  order.push("deleted one");
+  await channel.bulkDelete([sent[1]!.id, sent[2]!.id]);
+  order.push("deleted two");
+  await bulk;
+
+  // Assert
+  expect(order).toEqual([
+    "messageDelete",
+    "deleted one",
+    "deleted two",
+    "messageDeleteBulk",
+  ]);
+});
+
 it("refuses a bulk delete with a message over two weeks old, or too few ids", async () => {
   const { general, channel, alice } = await start(Permission.ManageMessages);
   const recent = mock.as(alice).sendMessage(general, "new");

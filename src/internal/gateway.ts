@@ -451,7 +451,33 @@ export class Gateway {
     }
   }
 
+  /** Dispatches waiting for the bot to read the answer to the request that caused them, or one before. */
+  private late: (() => void)[] = [];
+  private answersOut = 0;
+
+  /**
+   * Runs a request, and keeps what it dispatches back until `answered` resolves. Dispatches stay in order,
+   * so those of anything else that happens meanwhile wait too.
+   */
+  async afterAnswer(run: () => Promise<void>, answered: () => Promise<void>) {
+    this.answersOut++;
+    try {
+      await run();
+      await answered();
+    } finally {
+      if (--this.answersOut === 0)
+        for (const send of this.late.splice(0)) send();
+    }
+  }
+
   private send(session: Session, t: string, d: unknown) {
+    if (!this.answersOut) return this.sendNow(session, t, d);
+    // As it was when it happened: the Model goes on changing.
+    const then = structuredClone(d);
+    this.late.push(() => this.sendNow(session, t, then));
+  }
+
+  private sendNow(session: Session, t: string, d: unknown) {
     const payload = { op: GatewayOpcodes.Dispatch, t, s: ++session.seq, d };
     this.options.onDispatch?.(t, d);
     if (session.held) session.held.push(payload);
