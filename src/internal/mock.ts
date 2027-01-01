@@ -88,6 +88,7 @@ import {
   OVERFLOW_MENU,
 } from "./component-tree.js";
 import { emojiKey, reactionEmoji } from "./emojis.js";
+import { eventsComeAfter, readByBot } from "./event-order.js";
 import { registerExpressionRoutes } from "./expressions.js";
 import { FORUM_FIELDS, forumFields } from "./forums.js";
 import { applicationFlags, Gateway } from "./gateway.js";
@@ -601,11 +602,22 @@ export class DiscordMock {
         this.inFlight--;
         this.activity.emit("change");
       });
-      this.rest.handle(req, res, /^\/api(\/v\d+)?/).catch((error: Error) => {
+      const handled = () =>
+        this.rest.handle(req, res, /^\/api(\/v\d+)?/).catch(failed);
+      const failed = (error: Error) => {
         // Bots often swallow a failed request, so the 500 alone would let the test pass.
         this.rest.gap(`${req.method} ${req.url} (failed here: ${error.stack})`);
         res.writeHead(500).end(String(error));
-      });
+      };
+      if (!eventsComeAfter(req.method!, req.url!)) return void handled();
+      // The bot isn't idle while an event is still on its way.
+      this.inFlight++;
+      void this.gateway
+        .afterAnswer(handled, () => readByBot(res))
+        .then(() => {
+          this.inFlight--;
+          this.activity.emit("change");
+        });
     });
     this.server.on("upgrade", (req, socket, head) =>
       this.gateway.upgrade(req, socket, head),
