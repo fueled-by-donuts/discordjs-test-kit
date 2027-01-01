@@ -901,17 +901,6 @@ export class DiscordState extends EventEmitter<{
             : input.replyTo
               ? 19
               : (input.type ?? 0),
-      // docs.discord.food/resources/message: referenced_message accompanies a REPLY. discord.js
-      // reads mentions.repliedUser from its author (Message#_patch).
-      ...(answered
-        ? {
-            referenced_message: (() => {
-              const { referenced_message: _, ...referenced } =
-                this.requireMessage(channel.id, answered);
-              return referenced;
-            })(),
-          }
-        : {}),
       ...(answered
         ? {
             message_reference: {
@@ -975,6 +964,15 @@ export class DiscordState extends EventEmitter<{
           }
         : {}),
     };
+    // docs.discord.food/resources/message: referenced_message accompanies a REPLY. discord.js reads
+    // mentions.repliedUser from its author, and caches the message (Message#_patch), so an old copy
+    // undoes an edit there. The test guild shows the message as it is now, and null once it's deleted
+    // (2027-01-01).
+    if (answered)
+      Object.defineProperty(message, "referenced_message", {
+        enumerable: true,
+        get: () => this.referenced(channel.id, answered),
+      });
     this.messages.get(channel.id)!.push(message);
     const thread = this.countingThread(message);
     if (thread) {
@@ -1002,6 +1000,15 @@ export class DiscordState extends EventEmitter<{
       !((message.flags ?? 0) & MessageFlags.Ephemeral)
       ? (channel as APIThreadChannel)
       : undefined;
+  }
+
+  private referenced(channelId: string, messageId: string) {
+    const message = this.messages
+      .get(channelId)
+      ?.find((m) => m.id === messageId);
+    if (!message) return null;
+    const { referenced_message: _, ...referenced } = message;
+    return referenced;
   }
 
   deleteMessage(channelId: string, messageId: string) {

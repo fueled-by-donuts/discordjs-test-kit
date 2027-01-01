@@ -21,6 +21,7 @@
 - An object or a list where a text goes, such as an embed's `description: { … }`, is refused, as on Discord. The kit showed "[object Object]".
 - A deleted role is gone from every channel's permissions, and the bot hears `channelUpdate` for each before `roleDelete`. A bot that logs channel edits now logs these, as on Discord.
 - The bot hears `guildUpdate` when the system channel, or another channel the server's settings name, is deleted.
+- A reply shows the message it answers as it is now, and `null` once that's deleted. It kept the old copy, and editing the reply put that copy back in the bot's cache.
 
 ### Fixed
 

@@ -359,3 +359,41 @@ it("gives the channel the time of its last pin, until nothing is pinned", async 
   expect(Date.parse(pinned!)).toBe(items[0]!.pinnedTimestamp);
   expect(await lastPin()).toBeUndefined();
 });
+
+it("shows the message a reply answers as it is now, so the reply's edit doesn't undo it for the bot", async () => {
+  // Arrange
+  const { channel } = await start(Permission.SendMessages);
+  const question = await channel.send("old");
+  const reply = await question.reply("answer");
+  await question.edit("new");
+  await expect.poll(() => question.content).toBe("new");
+  const edited = once(client, Events.MessageUpdate);
+
+  // Act
+  await reply.edit("better answer");
+
+  // Assert
+  await edited;
+  expect(channel.messages.cache.get(question.id)!.content).toBe("new");
+});
+
+it("shows a reply without the message it answered once that's deleted", async () => {
+  // Arrange
+  const { channel } = await start(Permission.SendMessages);
+  const question = await channel.send("question");
+  const reply = await question.reply("answer");
+  await question.delete();
+
+  // Act
+  const raw = await client.rest.get(
+    Routes.channelMessage(channel.id, reply.id),
+  );
+  await channel.messages.fetch({ force: true } as FetchMessagesOptions);
+
+  // Assert
+  expect(raw).toMatchObject({
+    referenced_message: null,
+    message_reference: { message_id: question.id },
+  });
+  expect(channel.messages.cache.has(question.id)).toBe(false);
+});
