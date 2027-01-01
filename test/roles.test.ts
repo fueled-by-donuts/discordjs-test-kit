@@ -468,3 +468,31 @@ it("refuses a role's name over 100 characters and a color that isn't one", async
     "color[NUMBER_TYPE_MAX]",
   );
 });
+
+it("takes a deleted role out of the channels' permissions, before the role goes", async () => {
+  // Arrange
+  const { discord, server, client, guild, vip } = await world(
+    Permission.ManageRoles | Permission.ManageChannels,
+  );
+  const lounge = discord.textChannel(server, "lounge");
+  const channel = await guild.channels.fetch(lounge.id);
+  if (!channel || channel.isThread()) throw new Error("no lounge");
+  await channel.permissionOverwrites.create(vip.id, { SendMessages: false });
+  await expect
+    .poll(() => channel.permissionOverwrites.cache.has(vip.id))
+    .toBe(true);
+  const heard: string[] = [];
+  client.on(Events.ChannelUpdate, (_, after) => {
+    if (!after.isDMBased())
+      heard.push(`overwrites: ${after.permissionOverwrites.cache.size}`);
+  });
+  client.on(Events.GuildRoleDelete, ({ name }) => heard.push(name));
+
+  // Act
+  await guild.roles.delete(vip.id);
+
+  // Assert
+  await expect.poll(() => heard).toEqual(["overwrites: 0", "vip"]);
+  const fetched = await guild.channels.fetch(lounge.id, { force: true });
+  expect(fetched).toHaveProperty("permissionOverwrites.cache.size", 0);
+});

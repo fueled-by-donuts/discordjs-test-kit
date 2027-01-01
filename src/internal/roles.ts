@@ -153,6 +153,16 @@ export function deleteRole(
   role: APIRole,
   by: By,
 ) {
+  // Its overwrites go first, each with a CHANNEL_UPDATE before the GUILD_ROLE_DELETE (test guild, 2027-01-01).
+  for (const id of guild.channelIds) {
+    const channel = mock.state.requireChannel(id);
+    if (!("permission_overwrites" in channel)) continue;
+    const overwrites = channel.permission_overwrites ?? [];
+    const left = overwrites.filter((o) => o.id !== role.id);
+    if (left.length === overwrites.length) continue;
+    channel.permission_overwrites = left;
+    mock.announceUpdate(channel);
+  }
   guild.roles.delete(role.id);
   for (const member of guild.members.values())
     member.roles = member.roles.filter((id) => id !== role.id);

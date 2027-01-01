@@ -1312,7 +1312,7 @@ export class DiscordMock {
     );
   }
 
-  private announceUpdate(channel: APIChannel) {
+  announceUpdate(channel: APIChannel) {
     this.gateway.dispatch(
       GatewayDispatchEvents.ChannelUpdate,
       channel,
