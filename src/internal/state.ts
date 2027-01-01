@@ -496,6 +496,16 @@ export class DiscordState extends EventEmitter<{
     for (const message of this.messages.get(id) ?? [])
       this.parts.delete(message.id);
     this.messages.delete(id);
+    // The test guild's message no longer had `thread` or HAS_THREAD once its thread was deleted (2027-01-01).
+    if ("thread_metadata" in channel && channel.parent_id) {
+      const started = this.messages
+        .get(channel.parent_id)
+        ?.find((m) => m.id === id);
+      if (started) {
+        delete started.thread;
+        started.flags = (started.flags ?? 0) & ~MessageFlags.HasThread;
+      }
+    }
     if ("guild_id" in channel && channel.guild_id) {
       const guild = this.requireGuild(channel.guild_id);
       guild.channelIds = guild.channelIds.filter((c) => c !== id);

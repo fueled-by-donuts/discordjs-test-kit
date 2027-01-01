@@ -1199,7 +1199,13 @@ export class DiscordMock {
     // A GUILD_UPDATE comes first when the server's settings named the channel (test guild, 2027-01-01).
     if (guild && !isDeepStrictEqual(settings, guild.settings))
       this.announceGuild(guild);
-    if (thread)
+    if (thread) {
+      // The message it started from comes first, without HAS_THREAD but with `thread` (test guild, 2027-01-01).
+      const started = this.messagesIn(thread.parent_id!).find(
+        ({ id }) => id === thread.id,
+      );
+      if (started)
+        this.gateway.dispatchMessage("MESSAGE_UPDATE", { ...started, thread });
       this.gateway.dispatch(
         GatewayDispatchEvents.ThreadDelete,
         {
@@ -1210,7 +1216,7 @@ export class DiscordMock {
         },
         GatewayIntentBits.Guilds,
       );
-    else {
+    } else {
       this.gateway.dispatch(
         GatewayDispatchEvents.ChannelDelete,
         channel,

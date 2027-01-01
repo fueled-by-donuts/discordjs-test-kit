@@ -585,3 +585,31 @@ it("sends the bot the public thread it joins, with its own membership", async ()
       ["THREAD_CREATE", bot.user!.id, undefined],
     ]);
 });
+
+it("takes the thread off the message it started from when the thread is deleted", async () => {
+  // Arrange
+  const discord = await createDiscord();
+  const server = discord.guild("g");
+  const general = discord.textChannel(server, "general");
+  const bot = new Client({
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages],
+    ...discord.clientOptions,
+  });
+  await discord.start(bot, {
+    permissions: Permission.ManageThreads | Permission.CreatePublicThreads,
+  });
+  const channel = bot.channels.cache.get(general.id) as TextChannel;
+  const message = await channel.send("starts here");
+  const thread = await message.startThread({ name: "help" });
+  await expect.poll(() => message.hasThread).toBe(true);
+  const edited = once(bot, Events.MessageUpdate);
+
+  // Act
+  await thread.delete();
+
+  // Assert
+  await edited;
+  expect(message.hasThread).toBe(false);
+  await message.fetch(true);
+  expect(channel.threads.cache.size).toBe(0);
+});
