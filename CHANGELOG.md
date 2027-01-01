@@ -39,6 +39,7 @@
 - A stage that was live when its channel was deleted is no longer listed to a bot that restarts.
 - A bot that joins a public thread gets the thread with its own membership, as it already did for a private one.
 - Tested with discord.js 14.29.
+- A bot that keeps its own `isReady` flag on its client (`client.isReady = false`) can start. The kit called discord.js's method of that name, which the flag hides; discord.js itself never calls it.
 
 ## 0.13.0
 

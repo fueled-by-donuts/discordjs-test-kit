@@ -51,3 +51,27 @@ it("keeps a server made while the bot connects, once", async () => {
   ]);
   expect(joined).toEqual(["Second"]);
 });
+
+it("starts a bot that keeps an isReady flag of its own on its client", async () => {
+  const discord = await createDiscord();
+  const server = discord.guild("SIN");
+  const general = discord.textChannel(server, "general");
+  const alice = discord.member(server, "alice");
+  const client = new Client({
+    intents: [
+      GatewayIntentBits.Guilds,
+      GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.MessageContent,
+    ],
+    ...discord.clientOptions,
+  });
+  const bot = client as unknown as { isReady: boolean };
+  bot.isReady = false;
+  client.once("clientReady", () => void (bot.isReady = true));
+  client.on("messageCreate", async (message) => {
+    if (bot.isReady && message.content === "!ping") await message.reply("pong");
+  });
+  await discord.start(client);
+  alice.post(general, { content: "!ping" });
+  await discord.waitForMessage(general, "pong");
+});

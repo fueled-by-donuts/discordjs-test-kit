@@ -789,6 +789,15 @@ function refuseOldDiscordJs(client: Client) {
     );
 }
 
+/**
+ * discord.js's `Client#isReady`, read from the fields it reads: a bot may keep an `isReady` flag of
+ * its own on its client, which discord.js never calls.
+ */
+function isReady(client: Client): boolean {
+  const ws = client.ws as unknown as { destroyed: boolean; status: number };
+  return !ws.destroyed && ws.status === 0; // Status.Ready
+}
+
 interface PlacedGuild {
   id: string;
   name: string;
@@ -920,7 +929,8 @@ class Discord {
     const { id } = this.mock.createGuild(name, options);
     if (shard !== undefined) {
       const placed = { id, name, shard };
-      if (this.client?.isReady()) requireOnShard(this.client, placed);
+      if (this.client && isReady(this.client))
+        requireOnShard(this.client, placed);
       this.placed.push(placed);
     }
     return handle(id, name);
@@ -1135,14 +1145,14 @@ class Discord {
     // when the client is built. Its gateway manager (`ws._ws`) exists only once login() has
     // started (WebSocketManager#connect).
     const loggingIn =
-      client.isReady() ||
+      isReady(client) ||
       // oxlint-disable-next-line no-underscore-dangle -- discord.js's own field; CI's oldest-version job runs this
       (client.ws as unknown as { _ws?: unknown })._ws != null;
     if (loggingIn && client.token !== this.mock.token)
       throw new Error(
         "discordjs-test-kit: the bot logged in with a token that isn't discord.token, so it isn't talking to this fake Discord",
       );
-    if (!client.isReady()) {
+    if (!isReady(client)) {
       const ready = once(client, "clientReady");
       if (!loggingIn)
         await this.botErrors.whileRunning(() => client.login(this.mock.token));
