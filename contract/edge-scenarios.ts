@@ -21,6 +21,8 @@ const CREATE_PUBLIC_THREADS = 1n << 35n;
 const CREATE_PRIVATE_THREADS = 1n << 36n;
 const SEND_POLLS = 1n << 49n;
 const V2 = 1 << 15;
+/** IS_SPOILER_CHANNEL: resources/channel#channel-object-channel-flags. */
+const SPOILER = 1 << 21;
 const LIKE = encodeURIComponent("👍");
 const PAST = "2020-01-01T00:00:00.000Z";
 const NO_SOUND = "data:audio/ogg;base64,AAAA";
@@ -703,6 +705,16 @@ export async function runEdgeScenarios(target: Target): Promise<Answers> {
       await ask("invites of a channel", "GET", path);
     },
 
+    async memberSearch() {
+      const search = (name: string, body?: object) =>
+        ask(`member search ${name}`, "POST", `${guild}/members-search`, body);
+      await search("limit 0", { limit: 0 });
+      await search("limit 1001", { limit: 1001 });
+      await search("sort 9", { sort: 9 });
+      await search("user text", { or_query: { user_id: { or_query: ["x"] } } });
+      await search("for an unknown filter", { or_query: { nope: 1 } });
+    },
+
     async events() {
       const events = `${guild}/scheduled-events`;
       const voice = await channel(2);
@@ -1165,6 +1177,49 @@ export async function runAdminEdgeScenarios(target: Target): Promise<Answers> {
       await edit("nobody muted", NOBODY, { mute: true });
       await edit("disconnected, not in voice", bot, { channel_id: null });
       await edit("deafened, not in voice", bot, { deaf: true });
+    },
+
+    async channelKinds() {
+      const edit = async (name: string, id: string, body: object) => {
+        const answer = await ask(
+          `channel ${name}`,
+          "PATCH",
+          `/channels/${id}`,
+          body,
+        );
+        if (answer.status < 300)
+          note(`flags, ${name}`, (answer.body as { flags: number }).flags);
+      };
+      const id = await channel();
+      await edit("a spoiler", id, { flags: SPOILER });
+      await edit("a spoiler, then adult", id, { nsfw: true });
+      await edit("adult, a spoiler", id, { flags: SPOILER });
+      await edit("not adult", id, { nsfw: false });
+      await edit("requires a tag, text", id, { flags: 1 << 4 });
+      await edit("hides downloads, text", id, { flags: 1 << 15 });
+      await edit("flags text", id, { flags: "x" });
+      await edit("of no flags", id, { flags: null });
+      await edit("turned announcement", id, { type: 5 });
+      await edit("turned voice", id, { type: 2 });
+      await edit("turned 99", id, { type: 99 });
+      const voice = await channel(2);
+      await edit("a voice spoiler", voice, { flags: SPOILER });
+      await edit("voice turned text", voice, { type: 0 });
+      const forum = await channel(15);
+      await edit("requires a tag, no tags", forum, { flags: 1 << 4 });
+    },
+
+    async serverFeatures() {
+      const { features } = (await call("GET", guild)).body as {
+        features: string[];
+      };
+      const edit = (name: string, wanted: unknown) =>
+        ask(`features ${name}`, "PATCH", guild, { features: wanted });
+      await edit("invites paused", [...features, "INVITES_DISABLED"]);
+      await edit("discoverable", [...features, "DISCOVERABLE"]);
+      await edit("a bot can't set", [...features, "BANNER"]);
+      await edit("unknown", [...features, "NOPE"]);
+      await edit("text", "x");
     },
 
     async pins() {
