@@ -18,6 +18,7 @@ Only calls a test makes through discord.js count. A route the kit answers but no
 - **Three events:** Discord's docs don't say what makes it send them in a way a test could cause.
 - **Activities.** No member can launch one, so `GET /applications/:/activity-instances/:` always answers that it doesn't exist.
 - The welcome messages and boost messages Discord itself posts in the system channel.
+- `interaction.sendPremiumRequired()`, which Discord replaced with [premium buttons](https://docs.discord.com/developers/components/reference#button).
 - discord.js partials.
 
 ## Fields
