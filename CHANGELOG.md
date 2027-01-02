@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-31 more open-source bots were run on the kit, which makes 200.
+32 more open-source bots were run on the kit, which makes 201.
 
 ### New
 
