@@ -9,7 +9,7 @@ import {
 } from "discord-api-types/v10";
 import { auditChange, inviteFacts, reasonOf, type AuditedBy } from "./audit.js";
 import { registerInviteTargetRoutes, targetsIn } from "./invite-targets.js";
-import { formError, outOfRange } from "./limits.js";
+import { formError, idProblems, outOfRange } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
 import {
   BOOSTS,
@@ -18,6 +18,7 @@ import {
   Permission,
 } from "./payloads.js";
 import { respond, type RestHandler } from "./rest.js";
+import { canHandOut } from "./roles.js";
 import type { DiscordState, InviteRecord } from "./state.js";
 
 // Invite Routes and events. Sources: discord-api-docs resources/channel (Create Channel Invite, Get
@@ -57,8 +58,8 @@ export function invitePayload(
     guild: {
       id: guild.id,
       name: guild.name,
-      splash: null,
-      banner: null,
+      splash: guild.settings.splash,
+      banner: guild.settings.banner,
       description: null,
       icon: null,
       features: featuresOf(guild),
@@ -76,6 +77,15 @@ export function invitePayload(
     expires_at: expiresAt(invite),
     // The test guild's invite with a list of users (2026-12-31); discord-api-types has no name for 16.
     ...(invite.targets ? { flags: 16 } : {}),
+    // docs.discord.food/resources/invite: partial roles of these seven fields.
+    ...(invite.roleIds && {
+      roles: invite.roleIds.flatMap((id) => {
+        const role = guild.roles.get(id);
+        if (!role) return [];
+        const { name, position, color, colors, icon, unicode_emoji } = role;
+        return { id, name, position, color, colors, icon, unicode_emoji };
+      }),
+    }),
     ...(withMetadata
       ? {
           uses: invite.uses,
@@ -123,6 +133,7 @@ export function announceInviteCreate(mock: DiscordMock, invite: InviteRecord) {
       temporary: invite.temporary,
       uses: 0,
       expires_at: expiresAt(invite),
+      ...(invite.roleIds && { role_ids: invite.roleIds }),
     },
     GatewayIntentBits.GuildInvites,
   );
@@ -162,7 +173,12 @@ export function createInvite(
   mock: DiscordMock,
   channel: APIChannel,
   inviter: APIUser,
-  opts: { max_age?: number; max_uses?: number; temporary?: boolean } = {},
+  opts: {
+    max_age?: number;
+    max_uses?: number;
+    temporary?: boolean;
+    roleIds?: string[] | undefined;
+  } = {},
   reason?: string,
 ): InviteRecord {
   if (!("guild_id" in channel) || !channel.guild_id)
@@ -177,6 +193,7 @@ export function createInvite(
     max_age: opts.max_age ?? 86400,
     temporary: opts.temporary ?? false,
     created_at: new Date().toISOString(),
+    ...(opts.roleIds && { roleIds: opts.roleIds }),
   };
   mock.state.invites.set(invite.code, invite);
   announceInviteCreate(mock, invite);
@@ -233,7 +250,9 @@ export function registerInviteRoutes(
       const other = Object.keys(body).find(
         (key) =>
           body[key] != null &&
-          !["max_age", "max_uses", "temporary", "unique"].includes(key),
+          !["max_age", "max_uses", "temporary", "unique", "role_ids"].includes(
+            key,
+          ),
       );
       // Nobody streams or opens an activity here.
       const target =
@@ -253,25 +272,45 @@ export function registerInviteRoutes(
             : undefined;
       if (target) return formError([target]);
       if (other) return rest.gap(`an invite with ${other}`);
+      // A single id outside a list is read as one.
+      const given = [body.role_ids ?? []].flat() as unknown[];
       const outside = formError([
+        ...given.flatMap((id, i) => idProblems(["role_ids", i], id)),
         ...outOfRange(["max_age"], body.max_age, 0, 604_800),
         ...outOfRange(["max_uses"], body.max_uses, 0, 100),
       ]);
       if (outside) return outside;
+      const roleIds = [...new Set(given.map(String))];
+      // resources/channel#create-channel-invite: MANAGE_ROLES; docs.discord.food: no role equal to or
+      // higher than the creator's highest. The test guild answered 50013 to a bot without it,
+      // whatever the role (2027-01-02); what one with it gets for a role that isn't there is inferred.
+      if (
+        roleIds.length &&
+        !(computePermissions(state, guild, bot) & Permission.ManageRoles)
+      )
+        return respond.missingPermissions();
+      for (const id of roleIds) {
+        const role = guild.roles.get(id);
+        if (!role) return respond.error(404, 10011, "Unknown Role");
+        if (id === guild.id || !canHandOut(guild, bot, role))
+          return respond.missingPermissions();
+      }
       const { refused, userIds } = targetsIn(req);
       if (refused) return refused;
       const opts = {
         max_age: (body.max_age as number | undefined) ?? 86400,
         max_uses: (body.max_uses as number | undefined) ?? 0,
         temporary: (body.temporary as boolean | undefined) ?? false,
+        roleIds: roleIds.length ? roleIds : undefined,
       };
       const similar =
-        body.unique || userIds
+        body.unique || userIds || roleIds.length
           ? undefined
           : invitesIn("channelId", channel.id).findLast(
               (i) =>
                 i.inviterId === bot &&
                 !i.targets &&
+                !i.roleIds &&
                 i.max_age === opts.max_age &&
                 i.max_uses === opts.max_uses &&
                 i.temporary === opts.temporary,

@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { Client, Events, GatewayIntentBits } from "discord.js";
+import { Client, Events, GatewayIntentBits, Routes } from "discord.js";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createInvite } from "../src/internal/invites.js";
 import { createDiscordMock, type DiscordMock } from "../src/internal/mock.js";
@@ -131,4 +131,44 @@ it("removes a deleted channel's invites, without telling the bot", async () => {
   });
   expect(deleted).toEqual([]);
   mock.assertNoUnhandledRequests();
+});
+
+it("gives whoever uses an invite the roles it was made with", async () => {
+  const { guild, channel, cachedGuild } = await start(
+    Permission.CreateInstantInvite |
+      Permission.ManageChannels |
+      Permission.ManageRoles,
+  );
+  const fan = await cachedGuild.roles.create({ name: "Fan" });
+  const heard = once(client, Events.InviteCreate);
+  const invite = (role_ids: unknown) =>
+    client.rest.post(Routes.channelInvites(channel.id), {
+      body: { role_ids },
+    }) as Promise<{ code: string; roles?: { id: string; name: string }[] }>;
+
+  const { code, roles } = await invite([fan.id]);
+  await heard;
+  const joined = once(client, Events.GuildMemberAdd);
+  mock.joinWithInvite(guild, code, mock.createUser("bob"));
+
+  expect(roles).toMatchObject([{ id: fan.id, name: "Fan" }]);
+  const [bob] = await joined;
+  expect(bob.roles.cache.has(fan.id)).toBe(true);
+  // Without roles, it isn't the same invite.
+  expect((await invite([])).code).not.toBe(code);
+  await expect(invite(["x"])).rejects.toThrow("is not snowflake");
+  await expect(invite([guild.id])).rejects.toMatchObject({ code: 50013 });
+  await expect(
+    invite([cachedGuild.members.me!.roles.highest.id]),
+  ).rejects.toMatchObject({ code: 50013 });
+});
+
+it("refuses an invite with roles to a bot without Manage Roles", async () => {
+  const { channel } = await start(Permission.CreateInstantInvite);
+
+  await expect(
+    client.rest.post(Routes.channelInvites(channel.id), {
+      body: { role_ids: ["1"] },
+    }),
+  ).rejects.toMatchObject({ code: 50013 });
 });

@@ -136,6 +136,8 @@ export interface InviteRecord {
   created_at: string;
   /** Who alone can use it, when it was given a list. */
   targets?: { userIds: string[]; at: number } | undefined;
+  /** The roles whoever uses it gets. */
+  roleIds?: string[] | undefined;
 }
 
 /** A channel webhook (resources/webhook, type 1 Incoming). */
@@ -157,6 +159,7 @@ export interface WebhookRecord {
 export interface Joining {
   nick?: string | undefined;
   pending?: boolean | undefined;
+  roles?: string[] | undefined;
 }
 
 /** What a bot with Manage Server changes about a guild, besides its name (resources/guild). */
@@ -459,7 +462,7 @@ export class DiscordState extends EventEmitter<{
     const user = this.requireUser(userId);
     const member: APIGuildMember = {
       user,
-      roles: [],
+      roles: input.roles ?? [],
       joined_at: new Date().toISOString(),
       nick: input.nick ?? null,
       avatar: null,

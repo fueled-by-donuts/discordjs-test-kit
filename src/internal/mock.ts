@@ -914,7 +914,10 @@ export class DiscordMock {
         `discordjs-test-kit: ${user.username} can't join ${guild.name} with invite ${code}: it's for the users the bot listed only`,
       );
     invite.uses += 1;
-    const member = this.addMember(guild, user, opts);
+    guild.joinedWith.set(user.id, { code, inviterId: invite.inviterId });
+    // That they join with the roles, rather than get them a moment later, is inferred, not checked.
+    const roles = [...(opts.roles ?? []), ...(invite.roleIds ?? [])];
+    const member = this.addMember(guild, user, { ...opts, roles });
     if (invite.max_uses !== 0 && invite.uses >= invite.max_uses)
       deleteInvite(this, invite);
     return member;
