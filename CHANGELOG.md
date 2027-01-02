@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+31 more open-source bots were run on the kit, which makes 200.
+
+### New
+
+- `alice.runCommand("DM", "my-data")`: a member runs a command in their direct messages with the bot. `typeInOption` and the two context-menu methods take `"DM"` too. No test could do it before.
+- The bot can search members as Discord's Members page does (`POST /guilds/:id/members-search`): by name, id, roles, join date, or the invite they came through.
+- An invite the bot makes can give roles to whoever joins with it (`role_ids`).
+- The bot can pause a Community server's invites with `guild.disableInvites()`, and turn Community on.
+- On a server with `boostLevel: 2` or `3`, a role takes an icon or an emoji, and the server takes a banner. `guild.features` lists what the level gives.
+- In a Community server, the bot can create a media channel, and turn a text channel into an announcement channel and back.
+- The bot can mark a channel as a spoiler.
+
+### May fail tests that passed
+
+- A command whose `contexts` leave servers out can't be run in a server, as on Discord.
+- A forum can require a tag only when it has one every member can use. Otherwise it's refused with 40066, as on Discord.
+
 ## 0.14.0
 
 74 more open-source bots were run on the kit. Channel names, numbers sent as text, and objects sent where a text goes now get the answer a real Discord server gave to the same requests. A member can speak in voice, a link can show its preview, a server can be boosted, and the kit takes the components Discord released on December 17.

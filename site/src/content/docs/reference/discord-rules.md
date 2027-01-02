@@ -39,6 +39,7 @@ Checked nightly, except for what members do.
 ## Commands
 
 - `runCommand()`, `runUserCommand()` and `runMessageCommand()` only work for commands the bot registered with `PUT /applications/.../commands`.
+- `runCommand("DM", …)` runs a global command in the bot's direct messages. A command whose `contexts` or `dm_permission` leave out servers or direct messages can't be run there.
 - A command Discord would refuse is refused with 50035, for its name, description, options, choices or translations, or because two have the same name.
 - More than 100 slash commands, or 15 user or message commands: 30032.
 - Commands for a server the bot isn't in are not supported. Discord refuses them, but how isn't documented. Running such a command names the refused registration.
@@ -125,6 +126,7 @@ Sending, editing, replying and following up over a limit gets 400 with 50035. A 
 
 - The bot lists members in order of id, with `limit` (1 to 1,000) and `after`.
 - The bot searches members by the start of a username or nickname. Case doesn't matter.
+- The bot searches members as the Members page does (`POST /guilds/:id/members-search`): by id, name, roles, when they joined, through which invite, and whether they accepted the rules. It needs the GuildMembers intent turned on in the portal: 50001 (checked on a real server). Who invited each member shows with Manage Server. Searching by `safety_signals` or `did_rejoin` is not supported.
 - The bot can set its own avatar, banner and bio in the server. The bio has up to 300 characters.
 - Member flags are not supported.
 
@@ -147,7 +149,7 @@ Sending, editing, replying and following up over a limit gets 400 with 50035. A 
 - Moving a role above the bot's highest: 400 with 50013 (checked nightly).
 - Members with Manage Roles give, remove, edit and move roles below their own highest.
 - A role with two colors takes a server with gradient roles (`discord.guild(name, { gradientRoles: true })`). Otherwise 670006 (checked nightly). Three colors are supported only with Discord's holographic values.
-- Role icons are not supported. A server without boosts refuses them with 50101.
+- A role takes an icon or an emoji on a server with `boostLevel: 2` or `3`. Otherwise 50101.
 
 ## Channel overwrites
 
@@ -333,7 +335,9 @@ The bot searches a server's messages (`GET /guilds/:id/messages/search`). What a
 - Overwrites also need Manage Roles, and only change permissions the bot holds in the server or the category. `lock_permissions` alone doesn't need Manage Roles.
 - An overwrite for a role or a member that doesn't exist: 10009.
 - Moving channels needs Manage Channels. Positions are stored as sent. Only one channel at a time can change category: 40009.
-- The bot can create a stage or an announcement channel only in a Community server (`discord.guild(name, { community: true })`). Otherwise 50024 for a stage and 50035 for an announcement channel.
+- The bot can create a stage, an announcement channel or a media channel only in a Community server (`discord.guild(name, { community: true })`). Otherwise 50024 for a stage or a media channel, and 50035 for an announcement channel.
+- A text channel can become an announcement channel and back in a Community server. Any other change of type is 50035.
+- The bot can mark a channel as a spoiler (`flags`), except a stage. Requiring a tag takes a forum with a tag every member can use: 40066. Flags Discord doesn't let a bot set are ignored.
 - Members' posts don't wait for slowmode yet.
 - `GET /guilds/:id/channels` lists the channels the bot can view, without threads. A category shows when the bot can view it, or a channel in it (the second part is inferred).
 
@@ -342,6 +346,13 @@ The bot searches a server's messages (`GET /guilds/:id/messages/search`). What a
 - `GET /users/@me/guilds` lists the servers the bot is in. The order, by id, is inferred.
 - The bot gets a server, with approximate counts when asked. The count of members online is always 0.
 - The bot edits a server's name with Manage Server, and `GUILD_UPDATE` is sent. The name has 2 to 100 characters: 50035. [What's missing](/reference/missing/#on-other-requests) lists the other fields it can edit.
+
+### Features and boosts
+
+- `guild.disableInvites()` pauses the invites of a Community server, and nobody can join through one until `guild.disableInvites(false)`. In another server: 50001.
+- The bot turns Community on with Administrator, a rules channel and an updates channel. Turning it off is not supported.
+- Listing a server in Server Discovery is 50001 outside a Community server or without Administrator. Anywhere else it's not supported.
+- `guild.features` lists what the server's `boostLevel` gives: an animated icon and an invite splash at 1, a banner and role icons at 2, an animated banner and a custom invite link at 3.
 
 ### Widget and preview
 
@@ -391,6 +402,7 @@ The bot searches a server's messages (`GET /guilds/:id/messages/search`). What a
 - Creating an invite needs Create Invite.
 - `max_uses` goes from 0 to 100, and `max_age` from 0 to 604,800: 50035 (`max_age` is checked nightly).
 - An invite to a category or a thread: 10003.
+- An invite can give roles to whoever joins with it (`role_ids`). That needs Manage Roles, and roles below the bot's highest that no app manages: 50013.
 - Listing a channel's invites needs Manage Channels.
 - Listing the server's invites needs Manage Server or View Audit Log. The metadata needs Manage Server.
 - The bot gets an invite by its code. An unknown one is 10006.
