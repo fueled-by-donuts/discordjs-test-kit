@@ -27,6 +27,7 @@ import {
   requiredText,
   tooLong,
 } from "./limits.js";
+import { registerMemberSearch } from "./member-search.js";
 import type { DiscordMock } from "./mock.js";
 import { computePermissions, featuresOf, Permission } from "./payloads.js";
 import {
@@ -210,6 +211,8 @@ export function registerMemberRoutes(
   // gateway op 8, which matches a prefix; discord.js documents a prefix. The test guild matched the start
   // of the username in either case, never its middle (2026-12-29); a nickname is taken to be the same.
   // Registered before /members/:userId, which would otherwise answer "search" as a user id.
+  registerMemberSearch(mock, authed);
+
   rest.route(
     "GET",
     "/guilds/:guildId/members/search",
