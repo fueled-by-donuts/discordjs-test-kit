@@ -95,7 +95,14 @@ import {
 import { emojiKey, reactionEmoji } from "./emojis.js";
 import { eventsComeAfter, readByBot } from "./event-order.js";
 import { registerExpressionRoutes } from "./expressions.js";
-import { FORUM_FIELDS, forumFields } from "./forums.js";
+import {
+  FORUM_FIELDS,
+  flagsFrom,
+  forumFields,
+  isForum,
+  isForumType,
+  typeProblem,
+} from "./forums.js";
 import { applicationFlags, Gateway } from "./gateway.js";
 import { registerGuildSettingsRoutes } from "./guild-settings.js";
 import { registerGuildRoutes } from "./guilds.js";
@@ -2056,7 +2063,7 @@ export class DiscordMock {
       ...post
     }: UserMessage & { title: string; tags?: string[] },
   ) {
-    if (forum.type !== ChannelType.GuildForum)
+    if (!isForum(forum))
       throw new Error(`discordjs-test-kit: ${forum.id} isn't a forum`);
     // Start Thread in Forum or Media Channel: SEND_MESSAGES. Its message's own permissions are checked
     // here too, before the bot hears of the thread.
@@ -3362,19 +3369,16 @@ export class DiscordMock {
           ChannelType.GuildCategory,
           ChannelType.GuildStageVoice,
           ChannelType.GuildForum,
+          ChannelType.GuildMedia,
         ];
         if (!creatable.includes(type)) {
           if (!(type in ChannelType))
             return formError([notInEnum("type", type)]);
           if (type === ChannelType.GuildDirectory)
             return rest.gap("create a directory channel");
-          if (type !== ChannelType.GuildMedia)
-            return formError([
-              notOneOf(["type"], [0, 2, 4, 5, 6, 13, 14, 15, 16, 21]),
-            ]);
-          return guild.community
-            ? rest.gap("create a media channel")
-            : respond.wrongChannelType();
+          return formError([
+            notOneOf(["type"], [0, 2, 4, 5, 6, 13, 14, 15, 16, 21]),
+          ]);
         }
         if (body.name == null)
           return formError([{ path: ["name"], ...REQUIRED }]);
@@ -3395,8 +3399,9 @@ export class DiscordMock {
           "position",
           "parent_id",
           "permission_overwrites",
+          "flags",
           ...THREAD_DEFAULTS,
-          ...(type === ChannelType.GuildForum ? FORUM_FIELDS : []),
+          ...(isForumType(type) ? FORUM_FIELDS : []),
         ];
         const other = Object.keys(body).find(
           (key) => !known.includes(key) && body[key] != null,
@@ -3405,7 +3410,11 @@ export class DiscordMock {
         const perms = computePermissions(state, guild, state.bot.id);
         if (!(perms & Permission.ManageChannels))
           return respond.missingPermissions();
-        if (type === ChannelType.GuildStageVoice && !guild.community)
+        if (
+          (type === ChannelType.GuildStageVoice ||
+            type === ChannelType.GuildMedia) &&
+          !guild.community
+        )
           return respond.wrongChannelType();
         if (type === ChannelType.GuildAnnouncement && !guild.community)
           return formError([
@@ -3415,10 +3424,9 @@ export class DiscordMock {
               message: "Value must be one of {0, 2, 4, 6, 13, 14, 15, 16, 21}.",
             },
           ]);
-        const settings =
-          type === ChannelType.GuildForum
-            ? forumFields(state, guild.id, body)
-            : { fields: {} };
+        const settings = isForumType(type)
+          ? forumFields(state, guild.id, body)
+          : { fields: {} };
         if ("refused" in settings) return settings.refused;
         const misplaced = parentError(state, guild, body.parent_id, type);
         if (misplaced) return misplaced;
@@ -3451,15 +3459,21 @@ export class DiscordMock {
               })
             : type === ChannelType.GuildCategory
               ? state.createCategoryChannel(guild.id, { name })
-              : type === ChannelType.GuildForum
-                ? state.createForumChannel(guild.id, { name })
+              : isForumType(type)
+                ? state.createForumChannel(guild.id, {
+                    name,
+                    media: type === ChannelType.GuildMedia,
+                  })
                 : state.createVoiceChannel(guild.id, {
                     name,
                     stage: type === ChannelType.GuildStageVoice,
                   });
+        const flagged = flagsFrom(body, channel, { created: true });
+        if ("refused" in flagged) return flagged.refused;
         Object.assign(channel, {
           ...channelFields(body, type),
           ...settings.fields,
+          ...flagged,
           ...(parent ? { parent_id: parent.id } : {}),
           // Without any, or with an empty list, it starts with its category's (test guild, 2026-12-27).
           permission_overwrites: overwrites.length
@@ -3535,15 +3549,19 @@ export class DiscordMock {
           "parent_id",
           "permission_overwrites",
           "lock_permissions",
+          "type",
+          "flags",
           ...THREAD_DEFAULTS,
-          ...(channel.type === ChannelType.GuildForum ? FORUM_FIELDS : []),
+          ...(isForum(channel) ? FORUM_FIELDS : []),
         ];
-        // A channel's own type changes nothing. Outside a Community server a text channel takes no other.
         const guild = state.requireGuild(channel.guild_id!);
-        if (body.type === channel.type) known.push("type");
         const hidden = this.checkBotPerms(channel, 0n);
         if (hidden) return hidden;
         if (body.name != null) body.name = channelName(body.name, channel.type);
+        const retyped =
+          body.type === undefined
+            ? undefined
+            : typeProblem(channel, body.type, guild.community);
         // A bad field is refused before a missing permission (test guild, 2026-12-29).
         const invalid =
           body.name === null
@@ -3552,12 +3570,7 @@ export class DiscordMock {
                 { ...body, type: channel.type },
                 { boostLevel: guild.boostLevel },
               ) ??
-              (body.type !== undefined &&
-              body.type !== channel.type &&
-              channel.type === ChannelType.GuildText &&
-              !guild.community
-                ? formError([notOneOf(["type"], [ChannelType.GuildText])])
-                : undefined));
+              (retyped && formError([retyped])));
         if (invalid) return invalid;
         const other = Object.keys(body).find((key) => !known.includes(key));
         if (other) return rest.gap(`PATCH channel ${other}`);
@@ -3577,10 +3590,9 @@ export class DiscordMock {
           position: (channel as { position?: number }).position,
         };
         const by = { id: state.bot.id, reason: reasonOf(req) };
-        const settings =
-          channel.type === ChannelType.GuildForum
-            ? forumFields(state, guild.id, body, channel)
-            : { fields: {} };
+        const settings = isForum(channel)
+          ? forumFields(state, guild.id, body, channel)
+          : { fields: {} };
         if ("refused" in settings) return settings.refused;
         const parentId =
           "parent_id" in body ? body.parent_id : channel.parent_id;
@@ -3606,6 +3618,12 @@ export class DiscordMock {
           })
         )
           return respond.missingPermissions();
+        const flagged = flagsFrom(body, {
+          ...channel,
+          ...channelFields(body, channel.type),
+          ...settings.fields,
+        } as APIChannel);
+        if ("refused" in flagged) return flagged.refused;
         const lockTo =
           body.lock_permissions && parent
             ? structuredClone(overwritesOf(parent))
@@ -3613,6 +3631,8 @@ export class DiscordMock {
         Object.assign(channel, {
           ...channelFields(body, channel.type),
           ...settings.fields,
+          ...flagged,
+          ...(body.type === undefined ? {} : { type: body.type }),
           ...("parent_id" in body ? { parent_id: parent?.id ?? null } : {}),
         });
         // No doc lists lock_permissions on Modify Channel (discord.js's setParent sends it). The

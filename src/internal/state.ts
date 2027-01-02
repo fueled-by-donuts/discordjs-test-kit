@@ -622,14 +622,15 @@ export class DiscordState extends EventEmitter<{
    */
   createForumChannel(
     guildId: string,
-    input: { name: string; tags?: string[] },
+    input: { name: string; tags?: string[]; media?: boolean },
   ): APIChannel {
     const guild = this.requireGuild(guildId);
+    const type = input.media ? ChannelType.GuildMedia : ChannelType.GuildForum;
     const channel = {
       id: snowflake(),
-      type: ChannelType.GuildForum,
+      type,
       guild_id: guild.id,
-      name: channelName(input.name, ChannelType.GuildForum),
+      name: channelName(input.name, type),
       position: guild.channelIds.length,
       permission_overwrites: [],
       parent_id: null,
@@ -648,7 +649,8 @@ export class DiscordState extends EventEmitter<{
       })),
       default_reaction_emoji: null,
       default_sort_order: null,
-      default_forum_layout: 0,
+      // "default_forum_layout: the default forum layout view used to display posts in GUILD_FORUM channels".
+      ...(input.media ? {} : { default_forum_layout: 0 }),
     } as unknown as APIChannel;
     this.channels.set(channel.id, channel);
     guild.channelIds.push(channel.id);

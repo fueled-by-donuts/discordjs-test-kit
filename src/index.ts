@@ -28,6 +28,7 @@ import {
   renameExpression,
   uploadExpression,
 } from "./internal/expressions.js";
+import { isForum } from "./internal/forums.js";
 import { createInvite } from "./internal/invites.js";
 import { addLinkPreview } from "./internal/link-previews.js";
 import {
@@ -1599,7 +1600,7 @@ class Discord {
       all: () =>
         record.channelIds
           .map((id) => this.mock.state.requireChannel(id))
-          .filter((c) => c.type === ChannelType.GuildForum),
+          .filter(isForum),
       list: (names) =>
         names.length ? `Forums there: ${names.join(", ")}` : "It has no forums",
     });

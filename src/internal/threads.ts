@@ -19,6 +19,7 @@ import {
   reasonOf,
   type AuditedBy,
 } from "./audit.js";
+import { isForum } from "./forums.js";
 import {
   formError,
   idProblems,
@@ -248,8 +249,7 @@ export function registerThreadRoutes(
     authed((req) => {
       const parent = state.channels.get(req.params.channelId!);
       if (!parent) return respond.unknownChannel();
-      if (parent.type === ChannelType.GuildForum)
-        return startForumPost(req, parent);
+      if (isForum(parent)) return startForumPost(req, parent);
       const body = req.body as RESTPostAPIChannelThreadsJSONBody | undefined;
       const type = body?.type ?? ChannelType.PrivateThread;
       const allowed =
@@ -331,8 +331,7 @@ export function registerThreadRoutes(
         return respond.wrongChannelType();
       const flags = Number(body.flags ?? thread.flags ?? 0);
       if (flags & ~ChannelFlags.Pinned) return rest.gap("PATCH thread flags");
-      if (flags && forum.type !== ChannelType.GuildForum)
-        return respond.wrongChannelType();
+      if (flags && !isForum(forum)) return respond.wrongChannelType();
       const denied = refuse(thread, Permission.SendMessagesInThreads);
       if (denied) return denied;
       // Only what changes counts: the test guild let the bot send a thread's own settings back without
@@ -377,8 +376,7 @@ export function registerThreadRoutes(
         );
       const before = channelFacts(thread);
       if ("applied_tags" in body) {
-        if (forum.type !== ChannelType.GuildForum)
-          return respond.wrongChannelType();
+        if (!isForum(forum)) return respond.wrongChannelType();
         const applied = appliedTags(
           forum,
           body.applied_tags,

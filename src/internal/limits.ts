@@ -397,7 +397,12 @@ export function channelEditError(
         message: 'Channel name cannot be ""',
       });
   }
-  const longest = created || body.type === ChannelType.GuildForum ? 4096 : 1024;
+  const longest =
+    created ||
+    body.type === ChannelType.GuildForum ||
+    body.type === ChannelType.GuildMedia
+      ? 4096
+      : 1024;
   if (typeof topic === "string" && topic.length > longest)
     problems.push({
       path: ["topic"],

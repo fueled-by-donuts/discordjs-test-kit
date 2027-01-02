@@ -15,6 +15,7 @@ import {
   webhookFacts,
   type AuditedBy,
 } from "./audit.js";
+import { isForum } from "./forums.js";
 import { pictureFrom } from "./images.js";
 import {
   formError,
@@ -392,25 +393,25 @@ export function registerWebhookRoutes(
     const parent = state.requireChannel(webhook.channelId);
     const body = (req.body ?? {}) as Record<string, unknown>;
     const { thread_name: name, applied_tags: tags = [], ...says } = body;
-    const isForum = parent.type === ChannelType.GuildForum;
+    const inForum = isForum(parent);
     const inThread = req.query.has("thread_id");
     const malformed = inThread
       ? formError(idProblems(["thread_id"], req.query.get("thread_id")))
       : undefined;
     if (malformed) return malformed;
-    if (isForum && inThread && name)
+    if (inForum && inThread && name)
       return respond.error(
         400,
         220002,
         "Webhooks posted to forum channels cannot have both a thread_name and thread_id",
       );
-    if (isForum && !inThread && !name)
+    if (inForum && !inThread && !name)
       return respond.error(
         400,
         220001,
         "Webhooks posted to forum channels must have a thread_name or thread_id",
       );
-    if (!isForum && name)
+    if (!inForum && name)
       return respond.error(
         400,
         220003,

@@ -646,6 +646,7 @@ export class Gateway {
         ChannelType.GuildText,
         ChannelType.GuildAnnouncement,
         ChannelType.GuildForum,
+        ChannelType.GuildMedia,
       ].includes(channel.type);
       if (!holdsThreads || t === GatewayDispatchEvents.ChannelCreate) continue;
       const threads = [...this.state.channels.values()].filter(

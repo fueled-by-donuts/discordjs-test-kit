@@ -2,10 +2,18 @@ import {
   ChannelFlags,
   ChannelType,
   type APIChannel,
+  type APIGuildForumChannel,
+  type APIGuildMediaChannel,
   type APIGuildForumTag,
 } from "discord-api-types/v10";
 import { emojiNamed } from "./emojis.js";
-import { formError, notInEnum, type Problem, lengthOf } from "./limits.js";
+import {
+  formError,
+  lengthOf,
+  notInEnum,
+  notOneOf,
+  type Problem,
+} from "./limits.js";
 import { respond, type RestResponse } from "./rest.js";
 import { snowflake } from "./snowflake.js";
 import type { DiscordState } from "./state.js";
@@ -14,6 +22,14 @@ import type { DiscordState } from "./state.js";
 // resources/channel (forum-tag-object, default-reaction-object, modify-channel). The limits, codes and
 // what comes back are what the test guild answered on 2026-12-27.
 
+/** A media channel is a forum for files: resources/channel, "Similar to GUILD_FORUM". */
+export const isForum = (
+  channel: APIChannel,
+): channel is APIGuildForumChannel | APIGuildMediaChannel =>
+  isForumType(channel.type);
+export const isForumType = (type: ChannelType) =>
+  type === ChannelType.GuildForum || type === ChannelType.GuildMedia;
+
 export const FORUM_FIELDS = [
   "available_tags",
   "default_reaction_emoji",
@@ -21,7 +37,6 @@ export const FORUM_FIELDS = [
   "default_forum_layout",
   "default_thread_rate_limit_per_user",
   "default_auto_archive_duration",
-  "flags",
 ];
 
 interface EmojiInput {
@@ -120,8 +135,7 @@ export function forumFields(
       refused: respond.error(400, 40061, "Tag names must be unique"),
     };
 
-  const before =
-    forum?.type === ChannelType.GuildForum ? forum.available_tags : [];
+  const before = forum && isForum(forum) ? forum.available_tags : [];
   const fields: Record<string, unknown> = {};
   if (tags)
     fields.available_tags = tags.map((tag) => ({
@@ -143,8 +157,95 @@ export function forumFields(
   if (slowmode != null) fields.default_thread_rate_limit_per_user = slowmode;
   if (body.default_auto_archive_duration != null)
     fields.default_auto_archive_duration = body.default_auto_archive_duration;
-  // A new forum's flags are left out, and an edit takes REQUIRE_TAG alone: 2 came back as 0.
-  if (forum && body.flags != null)
-    fields.flags = Number(body.flags) & ChannelFlags.RequireTag;
   return { fields };
+}
+
+/** resources/channel#channel-object-channel-flags: 1 << 21, which discord-api-types 0.38.59 doesn't name. */
+const SPOILER = 1 << 21;
+const NUMBER = /^-?\d+(\.\d+)?$/;
+
+/**
+ * The flags a channel has once `body` is applied, or the refusal. All of it is what the test guild
+ * answered on 2027-01-02: every type but a stage keeps IS_SPOILER_CHANNEL, which an edit drops from an
+ * age-restricted channel and a new one keeps; REQUIRE_TAG takes a tag members can pick; any other flag is
+ * left out. That a stage leaves it out is inferred from the docs, not checked.
+ */
+export function flagsFrom(
+  body: Record<string, unknown>,
+  channel: APIChannel,
+  { created = false } = {},
+): { refused: RestResponse } | { flags?: number } {
+  const given = body.flags ?? (body.flags === null ? 0 : channel.flags);
+  if (!NUMBER.test(String(given)))
+    return {
+      refused: formError([
+        {
+          path: ["flags"],
+          code: "NUMBER_TYPE_COERCE",
+          message: `Value "${String(given)}" is not long.`,
+        },
+      ]),
+    };
+  const wanted = Math.trunc(Number(given));
+  const takes =
+    channel.type === ChannelType.GuildStageVoice ? 0 : wanted & SPOILER;
+  if (created) return { flags: takes };
+  const edited = body.flags != null;
+  const tags = isForum(channel) ? channel.available_tags : [];
+  if (
+    edited &&
+    wanted & ChannelFlags.RequireTag &&
+    !tags.some((tag) => !tag.moderated)
+  )
+    return {
+      refused: respond.error(
+        400,
+        40066,
+        "There are no tags available that can be set by non-moderators",
+      ),
+    };
+  const media = channel.type === ChannelType.GuildMedia;
+  if (edited && wanted & ChannelFlags.HideMediaDownloadOptions && !media)
+    return {
+      refused: respond.error(
+        400,
+        50182,
+        "Cannot set hide media download option flag for non media channels",
+      ),
+    };
+  const adult = "nsfw" in channel && channel.nsfw;
+  return {
+    flags:
+      (adult ? 0 : takes) |
+      (isForum(channel) ? wanted & ChannelFlags.RequireTag : 0) |
+      (media ? wanted & ChannelFlags.HideMediaDownloadOptions : 0),
+  };
+}
+
+/** The types a text and an announcement channel can turn into each other, in a Community server. */
+const TEXT_TYPES = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
+
+/**
+ * What's wrong with turning `channel` into `type`. resources/channel#modify-channel: "only conversion
+ * between text and announcement is supported and only in guilds with the "NEWS" feature". The answers
+ * are the test guild's (2027-01-02), which isn't a Community server; that one takes both is inferred.
+ */
+export function typeProblem(
+  channel: APIChannel,
+  type: unknown,
+  community: boolean,
+): Problem | undefined {
+  if (type === channel.type) return undefined;
+  if (type !== null && !(Number(type) in ChannelType))
+    return notInEnum("type", type);
+  if (!TEXT_TYPES.includes(channel.type as ChannelType.GuildText))
+    return {
+      path: ["type"],
+      code: "CHANNEL_TYPE_CHANGE_INVALID",
+      message: "This channel's type cannot be changed",
+    };
+  const takes = community ? TEXT_TYPES : [ChannelType.GuildText];
+  return takes.includes(type as ChannelType.GuildText)
+    ? undefined
+    : notOneOf(["type"], takes);
 }
