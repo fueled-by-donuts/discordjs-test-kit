@@ -12,6 +12,8 @@ export interface BotError {
   error: Error;
   /** How it surfaced, for a message: "logged with console.error". Undefined when nothing was thrown. */
   how: string | undefined;
+  /** Whether the bot's process goes on: it logged the error, or listens for the ones it doesn't catch. */
+  survived: boolean;
 }
 
 /**
@@ -46,12 +48,17 @@ const isError = (value: unknown): value is Error =>
   value instanceof Error ||
   Object.prototype.toString.call(value) === "[object Error]";
 
+/** The code of an error of discord.js's own. DJSError.js names them `DiscordjsTypeError [InvalidType]`. */
+export const misuseCode = ({ name, code }: Error & { code?: unknown }) =>
+  name.startsWith("Discordjs")
+    ? String(code ?? /\[(\w+)\]/.exec(name)?.[1])
+    : undefined;
+
 /** Whether only a bug in the bot raises `error`, so logging it doesn't make it handled. */
 function isBug(error: Error): boolean {
-  const { code, cause } = error as { code?: unknown; cause?: unknown };
-  // DJSError.js names its errors `DiscordjsTypeError [InvalidType]`.
-  if (error.name.startsWith("Discordjs"))
-    return !NOT_MISUSE.has(String(code ?? /\[(\w+)\]/.exec(error.name)?.[1]));
+  const { cause } = error as { cause?: unknown };
+  const misuse = misuseCode(error);
+  if (misuse) return !NOT_MISUSE.has(misuse);
   // What a builder refuses, such as an embed's title over 256 characters.
   if (/[\\/]@sapphire[\\/]shapeshift[\\/]/.test(error.stack ?? "")) return true;
   if (!/^(Type|Reference|Range)Error\b/.test(error.name)) return false;
@@ -106,7 +113,7 @@ type Log = (...args: unknown[]) => void;
 
 interface Listener {
   logged(method: Method, args: unknown[]): void;
-  uncaught(error: unknown): void;
+  uncaught(error: unknown, what: "exception" | "rejection"): void;
 }
 /** Every open fake Discord's listener, for the console and the process alike. */
 const listeners = new Set<Listener>();
@@ -153,9 +160,33 @@ function unwatchConsole() {
   standIns.clear();
 }
 
-const onUncaught = (error: unknown) => {
-  for (const listener of hearing()) listener.uncaught(error);
+const onException = (error: unknown) => {
+  for (const listener of hearing()) listener.uncaught(error, "exception");
 };
+const onRejection = (error: unknown) => {
+  for (const listener of hearing()) listener.uncaught(error, "rejection");
+};
+
+/** Vitest's own two listeners, which are named after their events (init.js in 4.1.2 and 5.1.2). */
+const BY_VITEST = new Set(["uncaughtException", "unhandledRejection"]);
+
+/**
+ * Whether the bot goes on after an uncaught exception, as an `error` event without a listener is, or after
+ * a rejection, which reaches either listener (Node's process docs, "Event: 'unhandledRejection'").
+ */
+const outlives = (what: "exception" | "rejection") =>
+  (what === "exception"
+    ? ["uncaughtException"]
+    : ["uncaughtException", "unhandledRejection"]
+  ).some((event) =>
+    process
+      .listeners(event as "uncaughtException")
+      .some(
+        (listener) =>
+          (listener as unknown) !== onRejection &&
+          !BY_VITEST.has(listener.name),
+      ),
+  );
 
 /** What a bot got wrong on one fake Discord. */
 export class BotErrors {
@@ -167,17 +198,18 @@ export class BotErrors {
   private readonly listener: Listener = {
     logged: (method, args) => {
       const bug = args.flatMap((arg) => errorsIn(arg)).find(isBug);
-      if (bug) this.add(bug, `logged with console.${method}`);
+      if (bug) this.add(bug, `logged with console.${method}`, true);
     },
-    uncaught: (error) => this.add(error, "nothing caught it"),
+    uncaught: (error, what) =>
+      this.add(error, "nothing caught it", outlives(what)),
   };
 
   constructor(private readonly onError: (error: BotError) => void) {
     if (!listeners.size) {
       watchConsole();
       // Vitest listens to both already, so neither listener changes what an uncaught error does.
-      process.on("uncaughtExceptionMonitor", onUncaught);
-      process.on("unhandledRejection", onUncaught);
+      process.on("uncaughtExceptionMonitor", onException);
+      process.on("unhandledRejection", onRejection);
     }
     listeners.add(this.listener);
   }
@@ -185,7 +217,11 @@ export class BotErrors {
   /** `errorMonitor` hears an error without counting as a listener, so without one the bot still dies. */
   watchClient(client: EventEmitter) {
     client.on(errorMonitor, (error: unknown) =>
-      this.add(error, "it reached the client's error event"),
+      this.add(
+        error,
+        "it reached the client's error event",
+        client.listenerCount("error") > 0 || outlives("exception"),
+      ),
     );
   }
 
@@ -202,7 +238,7 @@ export class BotErrors {
     this.add(error);
   }
 
-  private add(thrown: unknown, how?: string) {
+  private add(thrown: unknown, how?: string, survived = true) {
     if (!listeners.has(this.listener)) return;
     const error = isError(thrown) ? thrown : new Error(String(thrown));
     // The kit's own errors, and the test's, fail the test by themselves.
@@ -216,7 +252,7 @@ export class BotErrors {
     const printed = `${error.stack}`;
     if (this.seen.has(thrown) || this.seen.has(printed)) return;
     this.seen.add(thrown).add(printed);
-    const found = { error, how };
+    const found = { error, how, survived };
     this.all.push(found);
     this.onError(found);
   }
@@ -238,13 +274,19 @@ export class BotErrors {
     );
   }
 
+  /** From here on, an error printed like an earlier one is another one: two that nobody awaited look alike. */
+  forgetPrinted() {
+    for (const one of this.seen)
+      if (typeof one === "string") this.seen.delete(one);
+  }
+
   /** The bot is being shut down: what fails from here on is the kit's doing. */
   stop() {
     listeners.delete(this.listener);
     if (listeners.size) return;
     unwatchConsole();
-    process.off("uncaughtExceptionMonitor", onUncaught);
-    process.off("unhandledRejection", onUncaught);
+    process.off("uncaughtExceptionMonitor", onException);
+    process.off("unhandledRejection", onRejection);
   }
 }
 

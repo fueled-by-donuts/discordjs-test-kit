@@ -20,6 +20,8 @@ import {
   crashLine,
   errorLine,
   errorText,
+  misuseCode,
+  type BotError,
 } from "./internal/bot-errors.js";
 import { resetClock, startClock } from "./internal/clock.js";
 import { setCommandPermissions } from "./internal/command-permissions.js";
@@ -28,6 +30,7 @@ import {
   renameExpression,
   uploadExpression,
 } from "./internal/expressions.js";
+import { Failures } from "./internal/failures.js";
 import { isForum } from "./internal/forums.js";
 import { createInvite } from "./internal/invites.js";
 import { addLinkPreview } from "./internal/link-previews.js";
@@ -849,7 +852,13 @@ class Discord {
   private readonly placed: PlacedGuild[] = [];
   /** Messages the bot created or edited since the latest action: the ones `waitForMessage` and `waitForDM` look at. */
   private readonly written = new Set<APIMessage>();
-  private readonly markAction = () => this.written.clear();
+  private readonly markAction = () => {
+    this.written.clear();
+    const { failures } = this.mock.rest;
+    if (!failures || !this.client?.isReady()) return;
+    failures.action++;
+    this.botErrors.forgetPrinted();
+  };
   /** Writes what the test did to the world in the log. */
   private log(method: string, ...args: unknown[]) {
     this.mock.journal.action("discord", method, args);
@@ -870,10 +879,11 @@ class Discord {
     this.botErrors = new BotErrors((found) => {
       const { how, error } = found;
       const what = how ? crashLine(found) : error.message;
-      this.crashes.push({
-        what: how ? `the bot crashed: ${what}` : what,
-        refused: this.mock.journal.lastRefusal(),
-      });
+      if (!this.isFailureHandled(found))
+        this.crashes.push({
+          what: how ? `the bot crashed: ${what}` : what,
+          refused: this.lastFailure() ?? this.mock.journal.lastRefusal(),
+        });
       this.mock.journal.crash(what);
       // A crash counts as activity, so `waitForBotError` looks again.
       this.mock.activity.emit("change");
@@ -886,6 +896,28 @@ class Discord {
     };
     mock.state.on("messageCreate", record);
     mock.state.on("messageUpdate", record);
+  }
+
+  /** The request the Failure check failed since the latest action, or after `action`. */
+  private lastFailure(action?: number): string | undefined {
+    const { journal, rest } = this.mock;
+    const request = rest.failures?.failedAfter(action);
+    return request && journal.requestLine(request);
+  }
+
+  /**
+   * Whether an error found while a route fails says nothing about the bot: no request failed since the
+   * latest action, so it follows from what an earlier failure left undone; the bot listens for errors and
+   * goes on; or it edits an answer that couldn't be sent, and a member who got none is reported anyway.
+   */
+  private isFailureHandled({ error, how, survived }: BotError): boolean {
+    const { failures } = this.mock.rest;
+    if (!failures?.failing) return false;
+    if (!failures.failedAfter()) return true;
+    const isLogged = how?.startsWith("logged");
+    return isLogged
+      ? misuseCode(error) === "InteractionNotReplied"
+      : how !== undefined && survived;
   }
 
   /**
@@ -1151,7 +1183,10 @@ class Discord {
     });
     this.client = client;
     this.mock.rest.waitsOutRateLimits = !client.options.rest?.rejectOnRateLimit;
-    this.markAction();
+    const { failures } = this.mock.rest;
+    if (failures)
+      failures.retries = client.options.rest?.retries ?? failures.retries;
+    this.written.clear();
     this.botErrors.watchClient(client);
     if (options.appOwner) this.mock.developerId = options.appOwner.id;
     if (options.permissions !== undefined)
@@ -1849,19 +1884,28 @@ class Discord {
   // oxlint-disable-next-line no-unused-private-class-members -- the `discord` fixture calls it by name
   private async record(folder: string, task: RunnerTask) {
     await this.mock.waitForIdle().catch(() => {});
-    const { journal } = this.mock;
-    const unanswered = this.client ? await this.mock.unanswered() : [];
+    const { journal, rest } = this.mock;
+    const unanswered = (this.client ? await this.mock.unanswered() : []).filter(
+      ({ run }) => {
+        if (!rest.failures?.failing) return true;
+        const failed = rest.failures.failedAfter(run.action);
+        // An answer that fails leaves the bot nothing to answer with, and is no other interaction's doing.
+        return failed && !this.mock.answersInteraction(failed.path);
+      },
+    );
     const names: string[] = [];
     for (let at: RunnerTask | undefined = task; at; at = at.suite)
       names.unshift(at.name);
     writeRecord(folder, {
       test: [task.file.name, ...names].join(" > "),
       granted: String(this.mock.granted),
+      routes: [...(rest.failures?.routes ?? [])],
       problems: [
         ...this.crashes,
         ...unanswered.map(({ run, reason }) => ({
           what: `${journal.interactionCalled(run.id)} got no answer: ${reason}`,
-          refused: journal.lastRefusal(run.createdAt),
+          refused:
+            this.lastFailure(run.action) ?? journal.lastRefusal(run.createdAt),
         })),
       ].map((problem) => ({ ...problem, what: journal.safe(problem.what) })),
     });
@@ -2760,6 +2804,8 @@ export async function createDiscord(
     privilegedIntents: privilegedIntents.reduce((all, i) => all | i, 0),
     withheld: check?.withheld,
   });
+  if (check?.failing !== undefined)
+    mock.rest.failures = new Failures(check.failing || undefined);
   discord = new Discord(mock, quietTimeMs, failOnBotErrors);
   return discord;
 }

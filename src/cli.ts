@@ -6,6 +6,7 @@ import { constants, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PermissionFlagsBits as Permission } from "discord-api-types/v10";
 import {
+  FAILING,
   readRecords,
   RECORDS,
   WITHHELD,
@@ -14,6 +15,7 @@ import {
 } from "./internal/permission-check.js";
 
 const USAGE = `Usage: discordjs-test-kit check-permissions [vitest arguments]
+       discordjs-test-kit check-failures [vitest arguments]
        discordjs-test-kit instructions
 
 check-permissions runs your tests once with every permission they give the bot, then once without
@@ -22,13 +24,19 @@ each of them, and reports the tests where the bot then crashes or leaves a membe
   npx discordjs-test-kit check-permissions
   npx discordjs-test-kit check-permissions tests/moderation --project=bot
 
-Exits with 1 when it finds something, 2 when it can't check.
+check-failures runs them once for each kind of request your bot sends to Discord, with Discord failing
+that one, and reports the tests where the bot then crashes or leaves a member without an answer.
+
+  npx discordjs-test-kit check-failures
+  npx discordjs-test-kit check-failures tests/tickets
+
+Both exit with 1 when they find something, 2 when they can't check.
 
 instructions prints the guide to writing a bot's tests: how to set up the bot, how to do each
 action, what to test and how to read the errors.
 
-For agents: read the instructions first, they match the installed version. Neither command asks
-for input.`;
+For agents: read the instructions first, they match the installed version. No command asks for
+input.`;
 
 /** What only a person uses: losing one changes nothing a bot does. */
 const FOR_PEOPLE =
@@ -107,18 +115,18 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
   });
 
 /** One run of the tests, with the records they left and what vitest printed. */
-async function runTests(vitest: string, args: string[], withheld?: bigint) {
+async function runTests(
+  vitest: string,
+  args: string[],
+  env: Record<string, string>,
+) {
   const folder = mkdtempSync(join(tmpdir(), "discordjs-test-kit-"));
   const overrides = Object.entries(OVERRIDES)
     .filter(([name]) => !args.some((arg) => arg.split("=")[0] === name))
     .map(([name, value]) => `${name}=${value}`);
   try {
     child = spawn(process.execPath, [vitest, "run", ...overrides, ...args], {
-      env: {
-        ...process.env,
-        [RECORDS]: folder,
-        [WITHHELD]: withheld === undefined ? "" : String(withheld),
-      },
+      env: { ...process.env, ...env, [RECORDS]: folder },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";
@@ -139,15 +147,25 @@ async function runTests(vitest: string, args: string[], withheld?: bigint) {
 const sameProblem = (test: string, { what }: Problem) =>
   `${test}\n${what.replaceAll(/\d{5,}/g, "…")}`;
 
-/** The problems the tests have without `permission` only, each with the tests that hit it. */
+/**
+ * What tells a problem from another. A crash without a line of the bot's reads the same wherever it comes
+ * from, so the request that failed tells them apart.
+ */
+const problemKey = ({ what, refused }: Problem) =>
+  /:\d+:\d+\)$/.test(what) || what.includes(" got no answer: ")
+    ? what
+    : `${what}\n${refused?.replaceAll(/\d{5,}/g, "…")}`;
+
+/** The problems the tests didn't have `before`, each with the tests that hit it. */
 function newProblems(before: Set<string>, records: TestRecord[]) {
   const found = new Map<string, { problem: Problem; tests: Set<string> }>();
   for (const { test, problems } of records)
     for (const problem of problems) {
       if (before.has(sameProblem(test, problem))) continue;
-      const known = found.get(problem.what) ?? { problem, tests: new Set() };
+      const key = problemKey(problem);
+      const known = found.get(key) ?? { problem, tests: new Set() };
       known.tests.add(test);
-      found.set(problem.what, known);
+      found.set(key, known);
     }
   return [...found.values()];
 }
@@ -155,7 +173,58 @@ function newProblems(before: Set<string>, records: TestRecord[]) {
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 const progress = (line: string) => process.stderr.write(`${line}\n`);
 
-async function checkPermissions(args: string[]): Promise<number> {
+/** One run of the tests with something wrong: a permission gone, or a request failing. */
+interface Trial {
+  /** As it follows `Check.when`. */
+  name: string;
+  env: Record<string, string>;
+}
+
+interface Check {
+  /** What the first run has, for the progress line. */
+  first: string;
+  /** What the first run sets, so each test records what there is to try. */
+  env: Record<string, string>;
+  trials: (records: TestRecord[]) => Trial[];
+  /** `12 permissions to take away` */
+  plan: (trials: number) => string;
+  /** How a trial reads before its name: `without`, `when Discord fails`. */
+  when: string;
+  /** What a bot without problems does. */
+  advice: string;
+}
+
+const PERMISSIONS: Check = {
+  first: "every permission",
+  env: {},
+  trials: (records) =>
+    toWithhold(records).map(({ name, bit }) => ({
+      name,
+      env: { [WITHHELD]: String(bit) },
+    })),
+  plan: (trials) => `${count(trials, "permission")} to take away`,
+  when: "without",
+  advice: "A bot that tells the member what it lacks has none.",
+};
+
+const FAILURES: Check = {
+  first: "Discord working",
+  env: { [FAILING]: "" },
+  trials: (records) =>
+    [...new Set(records.flatMap(({ routes }) => routes))]
+      .sort()
+      .map((route) => ({ name: route, env: { [FAILING]: route } })),
+  plan: (trials) => `${count(trials, "kind")} of request to fail`,
+  when: "when Discord fails",
+  advice: "A bot that catches the error and tells the member has none.",
+};
+
+const capitalized = (text: string) => text[0]!.toUpperCase() + text.slice(1);
+
+async function check(
+  { first: working, env, trials: toTry, plan, when, advice }: Check,
+  args: string[],
+): Promise<number> {
   let vitest: string;
   try {
     vitest = findVitest();
@@ -165,9 +234,9 @@ async function checkPermissions(args: string[]): Promise<number> {
     );
     return 2;
   }
-  progress("Running the tests with every permission…");
+  progress(`Running the tests with ${working}…`);
   const started = Date.now();
-  const first = await runTests(vitest, args);
+  const first = await runTests(vitest, args, env);
   if (!first.records.length || first.code === null) {
     progress(first.output);
     progress(
@@ -179,7 +248,7 @@ async function checkPermissions(args: string[]): Promise<number> {
   }
   if (first.code)
     progress(
-      "Some tests fail already. What goes wrong in them before a permission is gone isn't reported.",
+      `Some tests fail already. What goes wrong in them with ${working} isn't reported.`,
     );
   const before = new Set(
     first.records.flatMap(({ test, problems }) =>
@@ -187,25 +256,25 @@ async function checkPermissions(args: string[]): Promise<number> {
     ),
   );
   const tests = new Set(first.records.map(({ test }) => test));
-  const permissions = toWithhold(first.records);
-  const minutes = ((Date.now() - started) * permissions.length) / 60_000;
+  const trials = toTry(first.records);
+  const minutes = ((Date.now() - started) * trials.length) / 60_000;
   progress(
-    `${count(tests.size, "test")}, ${count(permissions.length, "permission")} to take away: ${minutes < 1 ? "under a minute" : `about ${count(Math.round(minutes), "minute")}`}, longer where tests fail`,
+    `${count(tests.size, "test")}, ${plan(trials.length)}: ${minutes < 1 ? "under a minute" : `about ${count(Math.round(minutes), "minute")}`}, longer where tests fail`,
   );
 
   const report: string[] = [];
   const fine: string[] = [];
   const unchecked: string[] = [];
   let total = 0;
-  for (const [i, { name, bit }] of permissions.entries()) {
-    const { records, output } = await runTests(vitest, args, bit);
+  for (const [i, { name, env: wrong }] of trials.entries()) {
+    const { records, output } = await runTests(vitest, args, wrong);
     const problems = newProblems(before, records);
     // A test leaves no record when its process died, or vitest never got to it.
     const ended = new Set(records.map(({ test }) => test));
     const lost = [...tests].filter((test) => !ended.has(test));
     if (lost.length) progress(output);
     progress(
-      `[${i + 1}/${permissions.length}] without ${name}: ${
+      `[${i + 1}/${trials.length}] ${when} ${name}: ${
         [
           problems.length && count(problems.length, "problem"),
           lost.length && `${count(lost.length, "test")} never ended`,
@@ -217,7 +286,7 @@ async function checkPermissions(args: string[]): Promise<number> {
     total += problems.length;
     if (lost.length)
       unchecked.push(
-        `Not checked without ${name}, as they never ended:`,
+        `Not checked ${when} ${name}, as they never ended:`,
         ...lost.map((test) => `  ${test}`),
         "",
       );
@@ -225,7 +294,7 @@ async function checkPermissions(args: string[]): Promise<number> {
       if (!lost.length) fine.push(name);
       continue;
     }
-    report.push(`Without ${name}:`);
+    report.push(`${capitalized(when)} ${name}:`);
     for (const { problem, tests: hit } of problems)
       report.push(
         `  ${problem.what}`,
@@ -235,10 +304,10 @@ async function checkPermissions(args: string[]): Promise<number> {
     report.push("");
   }
   report.push(...unchecked);
-  if (fine.length) report.push(`Fine without: ${fine.join(", ")}.`);
+  if (fine.length) report.push(`Fine ${when}: ${fine.join(", ")}.`);
   report.push(
     total
-      ? `Found ${count(total, "problem")}. A bot that tells the member what it lacks has none.`
+      ? `Found ${count(total, "problem")}. ${advice}`
       : "Found no problems.",
   );
   console.log(`\n${report.join("\n")}`);
@@ -256,12 +325,17 @@ const instructions = () =>
 const [command, ...given] = process.argv.slice(2);
 // Watching, each run would never end.
 const args = given.filter((arg) => !/^(-w|--watch(=.*)?)$/.test(arg));
-if (command === "check-permissions" && !args.includes("--help")) {
-  process.exitCode = await checkPermissions(args);
+const checks: Record<string, Check> = {
+  "check-permissions": PERMISSIONS,
+  "check-failures": FAILURES,
+};
+const asked = command && Object.hasOwn(checks, command) && checks[command];
+if (asked && !args.includes("--help")) {
+  process.exitCode = await check(asked, args);
 } else if (command === "instructions" && !args.includes("--help")) {
   process.stdout.write(instructions());
 } else {
-  const asked = command === "--help" || args.includes("--help");
-  (asked ? process.stdout : process.stderr).write(`${USAGE}\n`);
-  process.exitCode = asked ? 0 : 2;
+  const wantsHelp = command === "--help" || args.includes("--help");
+  (wantsHelp ? process.stdout : process.stderr).write(`${USAGE}\n`);
+  process.exitCode = wantsHelp ? 0 : 2;
 }

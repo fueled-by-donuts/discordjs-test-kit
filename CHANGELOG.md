@@ -13,6 +13,7 @@
 - On a server with `boostLevel: 2` or `3`, a role takes an icon or an emoji, and the server takes a banner. `guild.features` lists what the level gives.
 - In a Community server, the bot can create a media channel, and turn a text channel into an announcement channel and back.
 - The bot can mark a channel as a spoiler.
+- `npx discordjs-test-kit check-failures` runs your tests once for each kind of request your bot sends, with Discord failing that one, and lists the tests where the bot then crashes or leaves a member without an answer.
 
 ### May fail tests that passed
 

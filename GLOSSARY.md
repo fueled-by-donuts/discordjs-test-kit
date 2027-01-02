@@ -104,6 +104,11 @@ The run of a consumer's suite once per permission, each withheld from the bot in
 Bot errors and unanswered Interaction runs which weren't there with all of them.
 _Avoid_: sweep, permission audit
 
+**Failure check**:
+The run of a consumer's suite once per Route the bot uses, with Discord failing that Route, that lists the
+Bot errors and unanswered Interaction runs the failure causes.
+_Avoid_: chaos test, fault injection
+
 ### Gateway
 
 **Dispatch**:
