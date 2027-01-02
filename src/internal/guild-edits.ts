@@ -1,4 +1,4 @@
-import { ChannelType, Locale } from "discord-api-types/v10";
+import { ChannelType, GuildFeature, Locale } from "discord-api-types/v10";
 import { pictureFrom } from "./images.js";
 import {
   badLength,
@@ -11,7 +11,7 @@ import {
 import type { DiscordMock } from "./mock.js";
 import { featuresOf } from "./payloads.js";
 import { respond, type RestResponse } from "./rest.js";
-import type { GuildRecord, GuildSettings } from "./state.js";
+import type { GuildChanges, GuildRecord } from "./state.js";
 
 // What a bot changes with Modify Guild (resources/guild#modify-guild), as the test guild answered
 // each field on 2026-12-29. Null puts a setting back; a channel the guild doesn't have clears it.
@@ -41,10 +41,10 @@ export function guildEdit(
   isAdmin: boolean,
 ):
   | { answer: RestResponse; changes?: undefined }
-  | { answer?: undefined; changes: { name?: string } & GuildSettings } {
+  | { answer?: undefined; changes: GuildChanges } {
   const { rest, state } = mock;
   const problems: Problem[] = [];
-  const changes: { name?: string } & GuildSettings = {};
+  const changes: GuildChanges = {};
 
   if ("name" in body) {
     const name = String(body.name ?? "").trim();
@@ -99,24 +99,83 @@ export function guildEdit(
     if (hash !== undefined) changes.icon = hash;
   }
 
+  // A server without the boosts for one takes it and drops it, like any field Discord doesn't have.
+  for (const [field, feature] of [
+    ["banner", GuildFeature.Banner],
+    ["splash", GuildFeature.InviteSplash],
+  ] as const) {
+    if (!(field in body) || !featuresOf(guild).includes(feature)) continue;
+    const { hash, broken } = pictureFrom(body[field]);
+    if (broken)
+      return { answer: rest.gap(`a server ${field} without a picture in it`) };
+    if (hash !== undefined) changes[field] = hash;
+  }
+  const { features } = body;
+  if (features === null)
+    return {
+      answer: respond.error(500, 0, "500: Internal Server Error"),
+    };
+  if (features !== undefined && !Array.isArray(features))
+    problems.push({
+      path: ["features"],
+      code: "SET_TYPE_CONVERT",
+      message: "Only iterables may be used in a SetType",
+    });
+
   const answer = formError(problems);
   if (answer) return { answer };
   // Refused to a bot with Manage Server; that Administrator is what it lacked is inferred.
   if ("public_updates_channel_id" in body && !isAdmin)
     return { answer: respond.missingPermissions() };
-  // Other settings: a feature turned on or off, and who owns the server. The images only a boosted
-  // server shows are taken and dropped, like any field Discord doesn't have.
-  const features = (body.features ?? featuresOf(guild)) as string[];
-  const known = new Set<string>(["COMMUNITY", "INVITES_DISABLED"]);
-  if (
-    [...known].some(
-      (feature) =>
-        features.includes(feature) !==
-        featuresOf(guild).includes(feature as never),
-    )
-  )
-    return { answer: rest.gap("turning a server feature on or off") };
+  if (Array.isArray(features)) {
+    const refused = featureChanges(
+      guild,
+      features.map(String),
+      changes,
+      isAdmin,
+    );
+    if (refused)
+      return {
+        answer: typeof refused === "string" ? rest.gap(refused) : refused,
+      };
+  }
   if (body.owner_id && body.owner_id !== guild.ownerId)
     return { answer: rest.gap("giving the server to another owner") };
   return { changes };
+}
+
+/**
+ * The features turned on or off, put in `changes`; what's returned refuses them, or names what isn't
+ * modelled. resources/guild#guild-object-mutable-guild-features: COMMUNITY and DISCOVERABLE take
+ * Administrator, INVITES_DISABLED Manage Guild. The test guild, which isn't a Community server, answered
+ * 50001 to INVITES_DISABLED and DISCOVERABLE, and left out a feature a bot can't set or that doesn't
+ * exist (2027-01-02); that Community is what INVITES_DISABLED takes is inferred, not checked. So is
+ * that turning Community on takes both channels, as Discord's app asks for.
+ */
+function featureChanges(
+  guild: GuildRecord,
+  wanted: string[],
+  changes: GuildChanges,
+  isAdmin: boolean,
+): RestResponse | string | undefined {
+  const { invitesPaused, community } = guild;
+  const on = (feature: GuildFeature) => wanted.includes(feature);
+  if (on(GuildFeature.Community) !== community) {
+    if (!isAdmin) return respond.missingAccess();
+    if (community) return "turning Community off";
+    const has = (key: "rules_channel_id" | "public_updates_channel_id") =>
+      changes[key] === undefined ? guild.settings[key] : changes[key];
+    if (!has("rules_channel_id") || !has("public_updates_channel_id"))
+      return "turning Community on without a rules and a community updates channel";
+    changes.community = true;
+  }
+  if (on(GuildFeature.Discoverable))
+    return isAdmin && (changes.community ?? community)
+      ? "listing a server in Server Discovery"
+      : respond.missingAccess();
+  if (on(GuildFeature.InvitesDisabled) !== invitesPaused) {
+    if (!(changes.community ?? community)) return respond.missingAccess();
+    changes.invitesPaused = !invitesPaused;
+  }
+  return undefined;
 }

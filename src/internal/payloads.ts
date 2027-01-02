@@ -70,9 +70,19 @@ export function computePermissions(
   return base & kept;
 }
 
+/** What each Boost level adds (support.discord.com, "Server Boosting FAQ"). */
+const BOOST_FEATURES: GuildFeature[][] = [
+  [],
+  [GuildFeature.AnimatedIcon, GuildFeature.InviteSplash],
+  [GuildFeature.Banner, GuildFeature.RoleIcons],
+  [GuildFeature.AnimatedBanner, GuildFeature.VanityURL],
+];
+
 /** resources/guild#guild-object-guild-features: the ones the World has. */
 export const featuresOf = (guild: GuildRecord): GuildFeature[] => [
   ...(guild.community ? [GuildFeature.Community] : []),
+  ...(guild.invitesPaused ? [GuildFeature.InvitesDisabled] : []),
+  ...BOOST_FEATURES.slice(0, guild.boostLevel + 1).flat(),
   ...(guild.gradientRoles ? [GuildFeature.EnhancedRoleColors] : []),
   ...(guild.welcomeScreen?.enabled ? [GuildFeature.WelcomeScreenEnabled] : []),
   ...(guild.screening?.enabled
@@ -89,7 +99,6 @@ export function guildPayload(guild: GuildRecord) {
     id: guild.id,
     name: guild.name,
     ...guild.settings,
-    splash: null,
     discovery_splash: null,
     owner_id: guild.ownerId,
     roles: [...guild.roles.values()],
@@ -103,7 +112,6 @@ export function guildPayload(guild: GuildRecord) {
     mfa_level: 0,
     application_id: null,
     vanity_url_code: null,
-    banner: null,
     // The rest is what the test guild answered for a server without boosts (2026-12-29).
     premium_tier: guild.boostLevel,
     premium_subscription_count: BOOSTS[guild.boostLevel],

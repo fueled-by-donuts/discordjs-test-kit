@@ -175,7 +175,13 @@ export interface GuildSettings {
   preferred_locale?: string;
   description?: string | null;
   premium_progress_bar_enabled?: boolean;
+  banner?: string | null;
+  splash?: string | null;
 }
+
+/** What Modify Guild changes: a setting, the name, or a feature turned on or off. */
+export type GuildChanges = { name?: string } & GuildSettings &
+  Partial<Pick<GuildRecord, "community" | "invitesPaused">>;
 
 /** resources/guild#incidents-data-object. */
 export interface Incidents {
@@ -193,6 +199,10 @@ export interface GuildRecord {
   ownerId: string;
   /** A Community server, the only kind with stage channels. */
   community: boolean;
+  /** Has the INVITES_DISABLED feature, until a bot takes it off. */
+  invitesPaused: boolean;
+  /** The invite each member came in with, by user id. */
+  joinedWith: Map<string, { code: string; inviterId: string }>;
   /** Has the ENHANCED_ROLE_COLORS feature, which a role with several colors takes. */
   gradientRoles: boolean;
   /** Its premium_tier: resources/guild#guild-object-premium-tier. */
@@ -387,6 +397,8 @@ export class DiscordState extends EventEmitter<{
       id,
       name: input.name,
       community: input.community ?? false,
+      invitesPaused: false,
+      joinedWith: new Map(),
       gradientRoles: input.gradientRoles ?? false,
       boostLevel: input.boostLevel ?? 0,
       // Never the bot by default: owners bypass every permission check, which would hide permission bugs.
@@ -425,6 +437,8 @@ export class DiscordState extends EventEmitter<{
         preferred_locale: "en-US",
         description: null,
         premium_progress_bar_enabled: false,
+        banner: null,
+        splash: null,
       },
       widget: { enabled: false, channel_id: null },
       lastSeen: new Map(),

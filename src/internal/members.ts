@@ -3,6 +3,7 @@ import {
   ChannelType,
   GatewayDispatchEvents,
   GatewayIntentBits,
+  GuildFeature,
   GuildMemberFlags,
   type APIAuditLogEntry,
   type APIBan,
@@ -13,6 +14,7 @@ import {
 } from "discord-api-types/v10";
 import { change, reasonOf, recordAudit } from "./audit.js";
 import { watchProfile } from "./automod.js";
+import { emojiNamed } from "./emojis.js";
 import { pictureFrom } from "./images.js";
 import {
   badLength,
@@ -26,7 +28,7 @@ import {
   tooLong,
 } from "./limits.js";
 import type { DiscordMock } from "./mock.js";
-import { computePermissions, Permission } from "./payloads.js";
+import { computePermissions, featuresOf, Permission } from "./payloads.js";
 import {
   respond,
   type RestHandler,
@@ -70,7 +72,7 @@ const roleProblems = ({
 ];
 
 /**
- * An icon takes a server with ROLE_ICONS, which one without boosts never has, and a second or third color one with
+ * An icon takes a server with ROLE_ICONS, which Boost level 2 gives, and a second or third color one with
  * ENHANCED_ROLE_COLORS (discord-api-docs topics/permissions#role-object-role-colors-object).
  */
 const roleExtras = (
@@ -78,9 +80,16 @@ const roleExtras = (
   guild: GuildRecord,
   { icon, unicode_emoji, colors }: Record<string, unknown>,
 ) => {
-  if ((icon || unicode_emoji) && guild.boostLevel)
-    return mock.rest.gap("a role's icon");
-  if (icon || unicode_emoji)
+  const shows = featuresOf(guild).includes(GuildFeature.RoleIcons);
+  if (shows && icon && !pictureFrom(icon).hash)
+    return mock.rest.gap("a role icon without a picture in it");
+  if (
+    shows &&
+    unicode_emoji &&
+    emojiNamed(mock.state, String(unicode_emoji))?.id !== null
+  )
+    return mock.rest.gap("a role icon that isn't a standard emoji");
+  if ((icon || unicode_emoji) && !shows)
     return respond.error(
       403,
       50101,
@@ -739,12 +748,17 @@ export function registerMemberRoutes(
     hoist: false,
     mentionable: false,
   };
-  const roleSettings = (body: Record<string, unknown>) =>
-    Object.fromEntries(
+  const roleSettings = (body: Record<string, unknown>) => ({
+    ...Object.fromEntries(
       Object.entries(roleDefaults).flatMap(([key, unset]) =>
         body[key] === undefined ? [] : [[key, body[key] ?? unset]],
       ),
-    );
+    ),
+    ...(body.icon === undefined ? {} : { icon: pictureFrom(body.icon).hash }),
+    ...(body.unicode_emoji === undefined
+      ? {}
+      : { unicode_emoji: (body.unicode_emoji as string | null) || null }),
+  });
   // Either names both on the role, on create and on edit (test guild, 2026-12-26). `colors` winning
   // over `color` is inferred. A null `color` takes the color away (2026-12-29).
   const roleColors = ({ color, colors }: Record<string, unknown>) => {

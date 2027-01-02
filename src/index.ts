@@ -907,13 +907,13 @@ class Discord {
 
   /**
    * A server. `community: true` makes it a Community server, the only kind where a bot can create a
-   * stage or announcement channel. One with a stage from `discord.stageChannel` is a Community server already.
+   * stage, announcement or media channel, or pause the invites. One with a stage from `discord.stageChannel` is a Community server already.
    *
    * `gradientRoles: true` lets roles there have two colors, or Discord's holographic three, as on a
    * boosted server. Without it Discord refuses them (670006).
    *
    * `boostLevel: 1`, `2` or `3` is the server's Boost level. Its voice channels can then have a bitrate
-   * of up to 128, 256 or 384 kbps instead of 96.
+   * of up to 128, 256 or 384 kbps instead of 96. From level 2 the server takes a banner and its roles take icons.
    *
    * `shard` is the shard that gets the server and its events, for a bot that runs several, counted
    * from 0. Without it the server's id decides, as on Discord, and two servers made in the same

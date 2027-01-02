@@ -173,7 +173,7 @@ import {
   DiscordState,
   EVERYONE_PERMISSIONS,
   type GuildRecord,
-  type GuildSettings,
+  type GuildChanges,
   type Joining,
 } from "./state.js";
 import { registerTemplateRoutes } from "./templates.js";
@@ -905,6 +905,10 @@ export class DiscordMock {
       throw new Error(
         `discordjs-test-kit: ${user.username} can't join ${guild.name}: its invites are paused until ${paused}`,
       );
+    if (guild.invitesPaused)
+      throw new Error(
+        `discordjs-test-kit: ${user.username} can't join ${guild.name}: its invites are paused`,
+      );
     if (invite.targets && !invite.targets.userIds.includes(user.id))
       throw new Error(
         `discordjs-test-kit: ${user.username} can't join ${guild.name} with invite ${code}: it's for the users the bot listed only`,
@@ -974,7 +978,12 @@ export class DiscordMock {
    */
   editGuild(
     guild: GuildRecord,
-    { name = guild.name, ...settings }: { name?: string } & GuildSettings,
+    {
+      name = guild.name,
+      community = guild.community,
+      invitesPaused = guild.invitesPaused,
+      ...settings
+    }: GuildChanges,
     by: { id: string; reason?: string | undefined },
   ) {
     const before = { name: guild.name, ...guild.settings };
@@ -986,7 +995,12 @@ export class DiscordMock {
         old_value: before[key],
         new_value: after[key],
       })) as unknown as APIAuditLogChange[];
-    if (!changes.length) return;
+    const turned =
+      community !== guild.community || invitesPaused !== guild.invitesPaused;
+    if (!changes.length && !turned) return;
+    Object.assign(guild, { community, invitesPaused });
+    // How the audit log names a feature turned on isn't documented, so that leaves no entry.
+    if (!changes.length) return this.announceGuild(guild);
     guild.name = name;
     Object.assign(guild.settings, settings);
     recordAudit(this, guild, {
