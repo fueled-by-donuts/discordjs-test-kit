@@ -6,6 +6,7 @@ import {
   GatewayIntentBits,
   MessageType,
   type APIEmbed,
+  type APIChannel,
   type APIMessage,
   type APIPartialEmoji,
   type APIUser,
@@ -122,6 +123,8 @@ export type ChatChannel<G extends string = string> =
   | Thread<G>
   | VoiceChannel<G>
   | StageChannel<G>;
+/** Where members run commands: a channel, or `"DM"` for their direct messages with the bot. */
+export type CommandPlace<G extends string = string> = ChatChannel<G> | "DM";
 /** A role. Members pick it in a role select. */
 export type Role<G extends string = string> = Handle<"role", G>;
 /** A custom emoji, which members upload with `member.addEmoji`. */
@@ -221,10 +224,12 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
    * await owner.runCommand(adminChannel, "config set", { channel: logChannel });
    * // A command that opens a form takes what the member types last, by field label:
    * await alice.runCommand(generalChannel, "feedback", {}, { Topic: "Docs" });
+   * // In a direct message with the bot:
+   * await alice.runCommand("DM", "my-data");
    * ```
    */
   runCommand(
-    channel: ChatChannel<G>,
+    channel: CommandPlace<G>,
     command: string,
     options?: Record<string, OptionValue<G>>,
     form?: Form<G>,
@@ -240,7 +245,7 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
    * ```
    */
   typeInOption(
-    channel: ChatChannel<G>,
+    channel: CommandPlace<G>,
     command: string,
     option: string,
     typed: string | number,
@@ -256,7 +261,7 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
    * ```
    */
   runUserCommand(
-    channel: ChatChannel<G>,
+    channel: CommandPlace<G>,
     command: string,
     member: Member<G>,
     form?: Form<G>,
@@ -272,7 +277,7 @@ export interface Member<G extends string = string> extends Handle<"member", G> {
    * ```
    */
   runMessageCommand(
-    channel: ChatChannel<G>,
+    channel: CommandPlace<G>,
     command: string,
     message: Message<G>,
     form?: Form<G>,
@@ -1943,8 +1948,7 @@ class MemberActor {
    * While no command at all is registered where `channel` is, wait for the bot to register some,
    * up to the usual 2 seconds. One registered already means a wrong name fails at once.
    */
-  private async untilCommandsRegistered(channel: ChatChannel) {
-    const where = this.mock.state.requireChannel(channel.id);
+  private async untilCommandsRegistered(where: APIChannel) {
     const guildId = "guild_id" in where ? where.guild_id : undefined;
     const registered = () =>
       this.mock.state.commandsVisibleIn(guildId).length > 0;
@@ -1956,75 +1960,69 @@ class MemberActor {
       .catch(() => undefined);
   }
 
+  private commandPlace(place: CommandPlace): APIChannel {
+    const { state } = this.mock;
+    return place === "DM"
+      ? state.dmChannel(this.id)
+      : state.requireChannel(place.id);
+  }
+
   async runCommand(
-    channel: ChatChannel,
+    channel: CommandPlace,
     command: string,
     options: Record<string, OptionValue> = {},
     form?: Form,
   ): Promise<APIMessage> {
-    await this.untilCommandsRegistered(channel);
+    const where = this.commandPlace(channel);
+    await this.untilCommandsRegistered(where);
     await this.botSettled();
     const values = optionIds(options);
-    return this.answer(
-      this.actor().slashCommand(
-        this.mock.state.requireChannel(channel.id),
-        command,
-        values,
-      ),
-      form,
-    );
+    return this.answer(this.actor().slashCommand(where, command, values), form);
   }
 
   async typeInOption(
-    channel: ChatChannel,
+    channel: CommandPlace,
     command: string,
     option: string,
     typed: string | number,
     filled: Record<string, OptionValue> = {},
   ): Promise<Choice[]> {
-    await this.untilCommandsRegistered(channel);
+    const where = this.commandPlace(channel);
+    await this.untilCommandsRegistered(where);
     return this.actor()
-      .autocomplete(
-        this.mock.state.requireChannel(channel.id),
-        command,
-        option,
-        typed,
-        optionIds(filled),
-      )
+      .autocomplete(where, command, option, typed, optionIds(filled))
       .suggestions();
   }
 
   async runUserCommand(
-    channel: ChatChannel,
+    channel: CommandPlace,
     command: string,
     member: Member,
     form?: Form,
   ): Promise<APIMessage> {
-    await this.untilCommandsRegistered(channel);
+    const where = this.commandPlace(channel);
+    await this.untilCommandsRegistered(where);
     await this.botSettled();
     const state = this.mock.state;
     return this.answer(
-      this.actor().contextMenu(
-        state.requireChannel(channel.id),
-        state.requireUser(member.id),
-        command,
-      ),
+      this.actor().contextMenu(where, state.requireUser(member.id), command),
       form,
     );
   }
 
   async runMessageCommand(
-    channel: ChatChannel,
+    channel: CommandPlace,
     command: string,
     message: APIMessage,
     form?: Form,
   ): Promise<APIMessage> {
-    await this.untilCommandsRegistered(channel);
+    const where = this.commandPlace(channel);
+    await this.untilCommandsRegistered(where);
     await this.botSettled();
     const state = this.mock.state;
     return this.answer(
       this.actor().contextMenu(
-        state.requireChannel(channel.id),
+        where,
         state.requireMessage(message.channel_id, message.id),
         command,
       ),

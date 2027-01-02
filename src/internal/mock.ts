@@ -16,6 +16,7 @@ import {
   GatewayDispatchEvents,
   GatewayIntentBits,
   InteractionResponseType,
+  InteractionContextType,
   InteractionType,
   MessageFlags,
   MessageType,
@@ -2173,6 +2174,13 @@ export class DiscordMock {
     const guildId = "guild_id" in channel ? channel.guild_id : undefined;
     const command = this.state.findCommand(guildId, commandName!);
     if (!command) {
+      const servers = [...this.state.commands.values()].some((commands) =>
+        [...commands.values()].some((c) => c.name === commandName),
+      );
+      if (!guildId && servers)
+        throw new Error(
+          `discordjs-test-kit: ${user.username} can't use /${commandName} in a DM: the bot registered it in a server, and only global commands work in DMs`,
+        );
       const registered = this.state
         .commandsVisibleIn(guildId)
         .map((c) => `/${c.name}`);
@@ -2266,6 +2274,22 @@ export class DiscordMock {
     command: APIApplicationCommand,
     shownName: string,
   ) {
+    // Discord's docs, interactions/application-commands: `contexts` is where a global command can be
+    // used, GUILD (0) or BOT_DM (1), and `dm_permission` its deprecated form; "Guild commands don't
+    // support the BOT_DM interaction context". Discord's app hides the command elsewhere.
+    const here = guild
+      ? InteractionContextType.Guild
+      : InteractionContextType.BotDM;
+    const usableIn = command.guild_id
+      ? [InteractionContextType.Guild]
+      : (command.contexts ??
+        (command.dm_permission === false
+          ? [InteractionContextType.Guild]
+          : undefined));
+    if (usableIn && !usableIn.includes(here))
+      throw new Error(
+        `discordjs-test-kit: ${user.username} can't use ${shownName} in ${guild ? "a server: its contexts leave servers out" : "a DM: its contexts (or dm_permission) leave DMs out"}`,
+      );
     if (!guild) return;
     // topics/permissions, USE_APPLICATION_COMMANDS: "Allows members to use application commands,
     // including slash commands and context menu commands". Buttons and menus don't name it.

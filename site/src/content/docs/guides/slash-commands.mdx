@@ -32,6 +32,10 @@ Private replies come back from `runCommand` too. To check that nobody else saw o
   test="lists the saved answers to whoever asked, and nobody else"
 />
 
+## Commands in a DM
+
+Put `"DM"` where the channel goes to run a command in the member's direct messages with the bot: `await alice.runCommand("DM", "my-data")`. The bot gets `interaction.user` and no server. The command has to be a global one whose `contexts` allow DMs, as on Discord.
+
 ## Suggestions as you type
 
 If an option has autocomplete, `typeInOption` types in it and gives you the bot's suggestions.

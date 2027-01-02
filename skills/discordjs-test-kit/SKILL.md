@@ -60,6 +60,7 @@ it("should record the result when the winner reports", async () => {
 | To…                                              | Write                                                                                                                                               |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | run a slash command                              | `await alice.runCommand(channel, "admin-config set", { ladder: "Season 1", channel: boardChannel })`                                                |
+| run a command in a DM with the bot               | `await alice.runCommand("DM", "my-data")`                                                                                                           |
 | use a command from the Apps menu                 | `await alice.runUserCommand(channel, "View Profile", bob)`, or `runMessageCommand(channel, "Quote", message)`                                       |
 | check autocomplete suggestions                   | `const choices = await alice.typeInOption(channel, "docs", "query", "Promise.al")`                                                                  |
 | press a button                                   | `await alice.click(message, "Join Ladder")` (its label, or its emoji)                                                                               |
